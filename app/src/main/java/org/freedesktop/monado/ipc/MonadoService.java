@@ -8,14 +8,17 @@
 
 package org.freedesktop.monado.ipc;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
+import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 
@@ -48,6 +51,36 @@ public class MonadoService extends Service {
         } catch (IllegalStateException e) {
             Log.w(TAG, "Could not start service explicitly", e);
             startForegroundNotification();
+        }
+
+        startInputServiceIfPermitted();
+    }
+
+    private void startInputServiceIfPermitted() {
+        boolean permitted;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permitted =
+                    checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                                    == PackageManager.PERMISSION_GRANTED
+                            && checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)
+                                    == PackageManager.PERMISSION_GRANTED;
+        } else {
+            permitted =
+                    checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                            == PackageManager.PERMISSION_GRANTED;
+        }
+        if (!permitted) {
+            Log.i(TAG, "Bluetooth permission missing, controller service not started");
+            return;
+        }
+
+        try {
+            Intent input = new Intent();
+            input.setClassName(
+                    getPackageName(), "org.supersimpledaydream.app.input.DaydreamInputService");
+            startForegroundService(input);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not start Daydream input service", e);
         }
     }
 

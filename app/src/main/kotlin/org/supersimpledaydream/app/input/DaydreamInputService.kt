@@ -9,8 +9,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
+import android.util.Log
 import org.supersimpledaydream.app.input.DaydreamControllerManager.ControllerState
 import org.supersimpledaydream.app.settings.SettingsRepository
+import org.supersimpledaydream.app.shell.VrShellActivity
+import org.supersimpledaydream.core.daydream.DaydreamPacket
 
 /**
  * Keeps the Daydream BLE connections alive while other apps (WiVRn, games)
@@ -19,6 +23,10 @@ import org.supersimpledaydream.app.settings.SettingsRepository
 class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     private var manager: DaydreamControllerManager? = null
     private lateinit var notificationManager: NotificationManager
+    private var lastNotificationText: String? = null
+    private var lastHome = false
+    private var homeClicks = 0
+    private var firstHomeClickAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -57,6 +65,8 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
 
     override fun onControllersChanged(controllers: List<ControllerState>) {
         ControllerStatusRegistry.update(controllers)
+        controllers.firstOrNull { it.connected && it.packet != null }?.packet?.let(::handleShellShortcut)
+
         val text = if (controllers.isEmpty()) {
             "Searching for Daydream controllers"
         } else {
@@ -66,7 +76,36 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
                 "$hand $status"
             }
         }
+        // Packets arrive many times per second; only touch the notification
+        // when the summary actually changes.
+        if (text == lastNotificationText) return
+        lastNotificationText = text
         notificationManager.notify(NOTIFICATION_ID, buildNotification(text))
+    }
+
+    private fun handleShellShortcut(packet: DaydreamPacket) {
+        val home = packet.buttons.home
+        if (home && !lastHome) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - firstHomeClickAt > DOUBLE_CLICK_MILLIS) {
+                homeClicks = 1
+                firstHomeClickAt = now
+            } else {
+                homeClicks++
+            }
+            if (homeClicks >= 2) {
+                homeClicks = 0
+                openShell()
+            }
+        }
+        lastHome = home
+    }
+
+    private fun openShell() {
+        val intent = Intent(this, VrShellActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(intent) }
+            .onFailure { Log.w(TAG, "Cannot open the VR shell", it) }
     }
 
     private fun hasBluetoothPermissions(): Boolean {
@@ -91,7 +130,9 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         const val ACTION_DISCONNECT = "org.supersimpledaydream.app.action.DISCONNECT"
         const val EXTRA_ADDRESS = "org.supersimpledaydream.app.extra.ADDRESS"
 
+        private const val TAG = "DaydreamInput"
         private const val CHANNEL_ID = "daydream_input"
         private const val NOTIFICATION_ID = 1
+        private const val DOUBLE_CLICK_MILLIS = 500L
     }
 }

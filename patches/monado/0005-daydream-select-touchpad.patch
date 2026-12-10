@@ -1,0 +1,13 @@
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index 888f4b0..fefb0dd 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -328,7 +328,7 @@ daydream_device_get_tracked_pose(struct xrt_device *xdev,
+  */
+ 
+ static struct xrt_binding_input_pair simple_inputs[4] = {
+-    {XRT_INPUT_SIMPLE_SELECT_CLICK, XRT_INPUT_DAYDREAM_BAR_CLICK},
++    {XRT_INPUT_SIMPLE_SELECT_CLICK, XRT_INPUT_DAYDREAM_TOUCHPAD_CLICK},
+     {XRT_INPUT_SIMPLE_MENU_CLICK, XRT_INPUT_DAYDREAM_CIRCLE_CLICK},
+     {XRT_INPUT_SIMPLE_GRIP_POSE, XRT_INPUT_DAYDREAM_POSE},
+     {XRT_INPUT_SIMPLE_AIM_POSE, XRT_INPUT_DAYDREAM_POSE},

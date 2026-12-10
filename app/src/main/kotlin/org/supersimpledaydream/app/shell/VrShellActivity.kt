@@ -50,6 +50,8 @@ class VrShellActivity : Activity(), SensorEventListener {
     @Volatile private var yawOffset = Quat.IDENTITY
     private var cursorX = 0.5f
     private var cursorY = 0.5f
+    private var lastTouchX: Float? = null
+    private var lastTouchY: Float? = null
 
     private var lastClick = false
     private var lastHome = false
@@ -134,18 +136,31 @@ class VrShellActivity : Activity(), SensorEventListener {
         }
 
         // Android's world frame is ENU (Z up); the VR world is Y up.
+        // Only the world basis changes, so the camera frame is not conjugated.
         val enuToWorld = Quat.fromPitch((-PI / 2).toFloat())
         val deviceToEnu = Quat.fromRotationMatrixRowMajor(remapped)
-        rawHead = (enuToWorld * deviceToEnu * enuToWorld.conjugate()).normalized()
+        rawHead = (enuToWorld * deviceToEnu).normalized()
         renderer.headQuat = (yawOffset * rawHead).normalized()
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun handlePacket(packet: DaydreamPacket) {
-        packet.touchpad?.let { touch ->
-            cursorX = touch.normalizedX
-            cursorY = touch.normalizedY
+        val touch = packet.touchpad
+        if (touch == null) {
+            lastTouchX = null
+            lastTouchY = null
+        } else {
+            val x = touch.normalizedX
+            val y = touch.normalizedY
+            val lastX = lastTouchX
+            val lastY = lastTouchY
+            if (lastX != null && lastY != null) {
+                cursorX = (cursorX + (x - lastX) * POINTER_SENSITIVITY).coerceIn(0f, 1f)
+                cursorY = (cursorY + (y - lastY) * POINTER_SENSITIVITY).coerceIn(0f, 1f)
+            }
+            lastTouchX = x
+            lastTouchY = y
             renderer.cursorX = cursorX
             renderer.cursorY = cursorY
         }
@@ -279,5 +294,6 @@ class VrShellActivity : Activity(), SensorEventListener {
         private const val PANEL_SIZE = 1024
         private const val ICON_SIZE_PX = 96
         private const val REQUEST_INPUT_PERMISSIONS = 2
+        private const val POINTER_SENSITIVITY = 1.5f
     }
 }

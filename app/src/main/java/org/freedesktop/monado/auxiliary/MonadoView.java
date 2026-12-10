@@ -46,6 +46,8 @@ public class MonadoView extends SurfaceView
 
     public MonadoView(Context context) {
         super(context);
+        // The runtime is active; do not let the display sleep under it.
+        setKeepScreenOn(true);
 
         if (context instanceof Activity) {
             Activity activity = (Activity) context;
