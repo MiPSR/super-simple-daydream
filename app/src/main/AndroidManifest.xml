@@ -61,6 +61,15 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- TODO: debug-only packet injector, remove before release. -->
+        <receiver
+            android:name=".debug.DebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.supersimpledaydream.app.DEBUG_PUSH" />
+            </intent-filter>
+        </receiver>
+
         <!-- Makes this APK discoverable as an OpenXR runtime by the loader
              and the Khronos Runtime Broker. -->
         <service

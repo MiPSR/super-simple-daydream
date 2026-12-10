@@ -1,0 +1,22 @@
+diff --git a/src/xrt/state_trackers/oxr/oxr_input.c b/src/xrt/state_trackers/oxr/oxr_input.c
+index a319e04..fe519b0 100644
+--- a/src/xrt/state_trackers/oxr/oxr_input.c
++++ b/src/xrt/state_trackers/oxr/oxr_input.c
+@@ -2193,6 +2193,17 @@ oxr_action_get_vector1f(struct oxr_logger *log,
+ 
+ 	OXR_ACTION_GET_FILLER(vec1);
+ 
++	// Debug: log every vector1 action change (trigger/squeeze values).
++	{
++		static uint32_t last_key = 0;
++		static float last_value = 0.f;
++		if (act_key != last_key || data->currentState != last_value) {
++			last_key = act_key;
++			last_value = data->currentState;
++			U_LOG_W("SSD vec1 key=%u value=%f active=%d", act_key, data->currentState, data->isActive);
++		}
++	}
++
+ 	return oxr_session_success_result(sess);
+ }
+ 
