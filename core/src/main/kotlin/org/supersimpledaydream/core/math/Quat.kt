@@ -53,6 +53,61 @@ data class Quat(val x: Float, val y: Float, val z: Float, val w: Float) {
             return Quat(0f, sin(half), 0f, cos(half))
         }
 
+        fun fromPitch(radians: Float): Quat {
+            val half = radians / 2f
+            return Quat(sin(half), 0f, 0f, cos(half))
+        }
+
+        fun fromRoll(radians: Float): Quat {
+            val half = radians / 2f
+            return Quat(0f, 0f, sin(half), cos(half))
+        }
+
+        /** Intrinsic Y-X-Z rotation, matching Android's azimuth/pitch/roll. */
+        fun fromEuler(yaw: Float, pitch: Float, roll: Float): Quat =
+            fromYaw(yaw) * fromPitch(pitch) * fromRoll(roll)
+
+        /**
+         * Converts a 3x3 rotation matrix in row-major order (Android's sensor
+         * convention) to a quaternion.
+         */
+        fun fromRotationMatrixRowMajor(m: FloatArray): Quat {
+            require(m.size == 9) { "expected a 3x3 matrix" }
+            val m00 = m[0]
+            val m01 = m[1]
+            val m02 = m[2]
+            val m10 = m[3]
+            val m11 = m[4]
+            val m12 = m[5]
+            val m20 = m[6]
+            val m21 = m[7]
+            val m22 = m[8]
+
+            val trace = m00 + m11 + m22
+            val q = when {
+                trace > 0f -> {
+                    val s = sqrt(trace + 1f) * 2f
+                    Quat((m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25f * s)
+                }
+
+                m00 > m11 && m00 > m22 -> {
+                    val s = sqrt(1f + m00 - m11 - m22) * 2f
+                    Quat(0.25f * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s)
+                }
+
+                m11 > m22 -> {
+                    val s = sqrt(1f + m11 - m00 - m22) * 2f
+                    Quat((m01 + m10) / s, 0.25f * s, (m12 + m21) / s, (m02 - m20) / s)
+                }
+
+                else -> {
+                    val s = sqrt(1f + m22 - m00 - m11) * 2f
+                    Quat((m02 + m20) / s, (m12 + m21) / s, 0.25f * s, (m10 - m01) / s)
+                }
+            }
+            return q.normalized()
+        }
+
         /**
          * Build a quaternion from a scaled rotation axis (rotation vector).
          *

@@ -14,7 +14,8 @@ fun runQuatTests() {
     yawRecenterCancels()
     rotateForwardBy90()
     rotationVectorProducesUnitQuaternion()
-    println("  math:    4 tests passed")
+    matrixConversionMatchesYaw()
+    println("  math:    5 tests passed")
 }
 
 private fun yawQuaternionExtractsYaw() {
@@ -41,4 +42,26 @@ private fun rotateForwardBy90() {
 private fun rotationVectorProducesUnitQuaternion() {
     val q = Quat.fromRotationVector(Vec3(0.1f, -0.2f, 0.3f))
     assertClose(1f, q.length, "unit length", 1e-5f)
+}
+
+private fun matrixConversionMatchesYaw() {
+    val angle = (PI / 2).toFloat()
+    val c = kotlin.math.cos(angle)
+    val s = kotlin.math.sin(angle)
+    // Row-major rotation about +Y by 90 degrees.
+    val matrix = floatArrayOf(
+        c, 0f, s,
+        0f, 1f, 0f,
+        -s, 0f, c,
+    )
+    val q = Quat.fromRotationMatrixRowMajor(matrix)
+    assertClose(0f, q.x, "matrix quat x")
+    assertClose(kotlin.math.sin(angle / 2f), q.y, "matrix quat y")
+    assertClose(0f, q.z, "matrix quat z")
+    assertClose(kotlin.math.cos(angle / 2f), q.w, "matrix quat w")
+
+    val identity = Quat.fromRotationMatrixRowMajor(
+        floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f),
+    )
+    assertClose(1f, identity.w, "identity matrix")
 }

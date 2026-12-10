@@ -27,6 +27,7 @@ import org.supersimpledaydream.app.input.DaydreamInputService
 import org.supersimpledaydream.app.launcher.VrAppCatalog
 import org.supersimpledaydream.app.runtime.NativeRuntime
 import org.supersimpledaydream.app.settings.SettingsRepository
+import org.supersimpledaydream.app.shell.VrShellActivity
 import org.supersimpledaydream.core.settings.AppSettings
 
 class MainActivity : Activity() {
@@ -91,6 +92,7 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { addView(root) }
 
         root.addView(TextView(this).apply { text = "Super Simple Daydream"; textSize = 22f })
+        root.addView(button("Enter VR shell") { startActivity(Intent(this, VrShellActivity::class.java)) })
 
         root.addView(sectionTitle("Controllers"))
         controllerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
