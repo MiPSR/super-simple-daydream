@@ -1,0 +1,24 @@
+# Kotlin / Gradle
+build/
+.gradle/
+.android-sdk/
+local.properties
+*.iml
+.idea/
+.kotlin/
+
+# Android
+app/build/
+.cxx/
+*.apk
+*.aab
+captures/
+
+# Native
+CMakeCache.txt
+CMakeFiles/
+cmake-build-*/
+
+# Editors / OS
+.vscode/
+.DS_Store
