@@ -8,7 +8,9 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import org.supersimpledaydream.app.input.DaydreamControllerManager.ControllerState
@@ -28,7 +30,23 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     private var lastHome = false
     private var homeClicks = 0
     private var firstHomeClickAt = 0L
+    private var homeDownAt = 0L
+    private var homeHoldConsumed = false
     private var lastAssignedHand: DaydreamControllerManager.Hand? = null
+
+    private val holdHandler = Handler(Looper.getMainLooper())
+    private val holdRunnable = object : Runnable {
+        override fun run() {
+            val elapsed = SystemClock.elapsedRealtime() - homeDownAt
+            if (elapsed >= HOLD_TO_RECENTER_MILLIS) {
+                homeHoldConsumed = true
+                homeClicks = 0
+                if (!VrShellActivity.isForeground) NativeDaydream.recenter()
+            } else {
+                holdHandler.postDelayed(this, HOLD_TICK_MILLIS)
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -114,13 +132,18 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         val home = packet.buttons.home
         if (VrShellActivity.isForeground) {
             // The shell handles home itself (click exits, hold recenters).
+            holdHandler.removeCallbacks(holdRunnable)
             homeClicks = 0
             lastHome = home
             return
         }
 
         if (home && !lastHome) {
-            val now = SystemClock.elapsedRealtime()
+            homeDownAt = SystemClock.elapsedRealtime()
+            homeHoldConsumed = false
+            holdHandler.post(holdRunnable)
+
+            val now = homeDownAt
             if (now - firstHomeClickAt > DOUBLE_CLICK_MILLIS) {
                 homeClicks = 1
                 firstHomeClickAt = now
@@ -131,6 +154,9 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
                 homeClicks = 0
                 openShell()
             }
+        } else if (!home && lastHome) {
+            holdHandler.removeCallbacks(holdRunnable)
+            if (homeHoldConsumed) homeClicks = 0
         }
         lastHome = home
     }
@@ -171,5 +197,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         private const val CHANNEL_ID = "daydream_input"
         private const val NOTIFICATION_ID = 1
         private const val DOUBLE_CLICK_MILLIS = 500L
+        private const val HOLD_TO_RECENTER_MILLIS = 1200L
+        private const val HOLD_TICK_MILLIS = 50L
     }
 }

@@ -1,0 +1,153 @@
+diff --git a/src/xrt/auxiliary/os/ssd_settings.c b/src/xrt/auxiliary/os/ssd_settings.c
+index 170f231..f8777b4 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.c
++++ b/src/xrt/auxiliary/os/ssd_settings.c
+@@ -16,6 +16,8 @@
+ 
+ static float g_ipd_meters = 0.064f;
+ static int g_hand = 1;
++static float g_yaw_offset = 0.f;
++static bool g_recenter_request = false;
+ 
+ float
+ ssd_get_ipd_meters(void)
+@@ -29,6 +31,26 @@ ssd_get_hand(void)
+ 	return g_hand;
+ }
+ 
++float
++ssd_get_yaw_offset(void)
++{
++	return g_yaw_offset;
++}
++
++void
++ssd_set_yaw_offset(float radians)
++{
++	g_yaw_offset = radians;
++}
++
++bool
++ssd_take_recenter_request(void)
++{
++	bool requested = g_recenter_request;
++	g_recenter_request = false;
++	return requested;
++}
++
+ #ifdef __ANDROID__
+ JNIEXPORT void JNICALL
+ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetRuntimeIpd( //
+@@ -55,4 +77,14 @@ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetRuntimeHand( //
+ 		g_hand = hand;
+ 	}
+ }
++
++JNIEXPORT void JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativeRecenter( //
++    JNIEnv *env,                                                      //
++    jobject thiz)                                                     //
++{
++	(void)env;
++	(void)thiz;
++	g_recenter_request = true;
++}
+ #endif
+diff --git a/src/xrt/auxiliary/os/ssd_settings.h b/src/xrt/auxiliary/os/ssd_settings.h
+index d041b96..6ce31da 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.h
++++ b/src/xrt/auxiliary/os/ssd_settings.h
+@@ -7,6 +7,8 @@
+ 
+ #pragma once
+ 
++#include <stdbool.h>
++
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
+@@ -23,6 +25,21 @@ ssd_get_ipd_meters(void);
+ int
+ ssd_get_hand(void);
+ 
++/*!
++ * Yaw offset in radians applied to tracked poses (recenter).
++ */
++float
++ssd_get_yaw_offset(void);
++
++void
++ssd_set_yaw_offset(float radians);
++
++/*!
++ * Consumes a pending recenter request, if any.
++ */
++bool
++ssd_take_recenter_request(void);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/xrt/drivers/android/android_sensors.c b/src/xrt/drivers/android/android_sensors.c
+index 39f7570..76cdbbd 100644
+--- a/src/xrt/drivers/android/android_sensors.c
++++ b/src/xrt/drivers/android/android_sensors.c
+@@ -20,6 +20,8 @@
+ #include "util/u_var.h"
+ #include "util/u_visibility_mask.h"
+ 
++#include "math/m_api.h"
++
+ #include "cardboard_device.pb.h"
+ #include "pb_decode.h"
+ 
+@@ -318,7 +320,25 @@ android_device_get_tracked_pose(struct xrt_device *xdev,
+ 	struct android_device *d = android_device(xdev);
+ 
+ 	struct xrt_space_relation new_relation = XRT_SPACE_RELATION_ZERO;
+-	new_relation.pose.orientation = d->fusion.rot;
++
++	struct xrt_quat orientation = d->fusion.rot;
++	if (ssd_take_recenter_request()) {
++		float yaw = atan2f(
++		    2.f * (orientation.w * orientation.y + orientation.x * orientation.z),
++		    1.f - 2.f * (orientation.y * orientation.y + orientation.z * orientation.z));
++		ssd_set_yaw_offset(-yaw);
++	}
++	float yaw_offset = ssd_get_yaw_offset();
++	if (yaw_offset != 0.f) {
++		struct xrt_vec3 angles = {0.f, yaw_offset, 0.f};
++		struct xrt_quat q_offset;
++		struct xrt_quat rotated;
++		math_quat_from_euler_angles(&angles, &q_offset);
++		math_quat_rotate(&q_offset, &orientation, &rotated);
++		orientation = rotated;
++	}
++
++	new_relation.pose.orientation = orientation;
+ 
+ 	//! @todo assuming that orientation is actually currently tracked.
+ 	new_relation.relation_flags = (enum xrt_space_relation_flags)(XRT_SPACE_RELATION_ORIENTATION_VALID_BIT |
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index ac67b00..e9ffdc4 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -263,7 +263,17 @@ daydream_get_fusion_pose(struct daydream_device *daydream,
+                          enum xrt_input_name name,
+                          struct xrt_space_relation *out_relation)
+ {
+-	out_relation->pose.orientation = daydream->fusion.rot;
++	struct xrt_quat orientation = daydream->fusion.rot;
++	float yaw_offset = ssd_get_yaw_offset();
++	if (yaw_offset != 0.f) {
++		struct xrt_vec3 angles = {0.f, yaw_offset, 0.f};
++		struct xrt_quat q_offset;
++		struct xrt_quat rotated;
++		math_quat_from_euler_angles(&angles, &q_offset);
++		math_quat_rotate(&q_offset, &orientation, &rotated);
++		orientation = rotated;
++	}
++	out_relation->pose.orientation = orientation;
+ 
+ 	// The controller is 3DOF, but OpenXR apps expect a usable aim ray. The
+ 	// stage origin is at the head in 3DOF, so keep the controller slightly

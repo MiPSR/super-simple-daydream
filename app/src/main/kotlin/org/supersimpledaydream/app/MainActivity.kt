@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var repository: SettingsRepository
     private lateinit var settings: AppSettings
     private lateinit var controllerList: LinearLayout
+    private var controllerRowsKey: String? = null
 
     private var permissionsRequested = false
     private var serviceStarted = false
@@ -284,6 +285,15 @@ class MainActivity : Activity() {
 
     private fun renderControllers(controllers: List<DaydreamControllerManager.ControllerState>) {
         if (!::controllerList.isInitialized) return
+
+        // Packets arrive at frame rate. Rebuilding the row views that often
+        // would cancel every button press, so only rebuild on real changes.
+        val key = controllers.joinToString("|") {
+            "${it.address}:${it.hand}:${it.connected}:${it.batteryMillivolts}"
+        }
+        if (key == controllerRowsKey) return
+        controllerRowsKey = key
+
         controllerList.removeAllViews()
 
         if (controllers.isEmpty()) {

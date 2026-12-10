@@ -213,7 +213,7 @@ class VrShellActivity : Activity(), SensorEventListener {
             handler.removeCallbacks(holdTick)
             val elapsed = SystemClock.elapsedRealtime() - homeDownAt
             if (!homeConsumed && elapsed < HOLD_TO_RECENTER_MS) {
-                finish()
+                moveTaskToBack(true)
                 return
             }
             holdProgress = null

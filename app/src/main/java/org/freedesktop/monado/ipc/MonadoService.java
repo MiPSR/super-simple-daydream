@@ -20,6 +20,7 @@ import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.Process;
 import android.util.Log;
 
 /**
@@ -93,6 +94,9 @@ public class MonadoService extends Service {
             } else if (SHUTDOWN_ACTION.equals(action)) {
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
+                // Killing the process is the only way to really stop the
+                // runtime while an OpenXR client is still bound to us.
+                Process.killProcess(Process.myPid());
             }
         }
         return START_STICKY;

@@ -14,6 +14,7 @@ object NativeDaydream {
     private external fun nativePushPacket(packet: ByteArray)
     private external fun nativeSetRuntimeIpd(ipdMeters: Float)
     private external fun nativeSetRuntimeHand(hand: Int)
+    private external fun nativeRecenter()
 
     fun push(packet: ByteArray) {
         if (!ensureLoaded()) return
@@ -28,6 +29,11 @@ object NativeDaydream {
     fun setHand(slot: DeviceSlot) {
         if (!ensureLoaded()) return
         runCatching { nativeSetRuntimeHand(if (slot == DeviceSlot.LEFT) 0 else 1) }
+    }
+
+    fun recenter() {
+        if (!ensureLoaded()) return
+        runCatching { nativeRecenter() }
     }
 
     private fun ensureLoaded(): Boolean {
