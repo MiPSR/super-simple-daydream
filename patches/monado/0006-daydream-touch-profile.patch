@@ -1,0 +1,231 @@
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index fefb0dd..1baa79e 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -43,6 +43,29 @@ enum daydream_input_index
+ 	DAYDREAM_VOLUP_CLICK,
+ 	DAYDREAM_VOLDN_CLICK,
+ 	DAYDREAM_TOUCHPAD,
++
++	// Oculus Touch compatibility inputs, filled from the Daydream hardware
++	// so apps that only bind standard controller profiles still get input.
++	DAYDREAM_TOUCH_X_CLICK,
++	DAYDREAM_TOUCH_X_TOUCH,
++	DAYDREAM_TOUCH_Y_CLICK,
++	DAYDREAM_TOUCH_Y_TOUCH,
++	DAYDREAM_TOUCH_MENU_CLICK,
++	DAYDREAM_TOUCH_A_CLICK,
++	DAYDREAM_TOUCH_A_TOUCH,
++	DAYDREAM_TOUCH_B_CLICK,
++	DAYDREAM_TOUCH_B_TOUCH,
++	DAYDREAM_TOUCH_SYSTEM_CLICK,
++	DAYDREAM_TOUCH_SQUEEZE_VALUE,
++	DAYDREAM_TOUCH_TRIGGER_TOUCH,
++	DAYDREAM_TOUCH_TRIGGER_VALUE,
++	DAYDREAM_TOUCH_THUMBSTICK_CLICK,
++	DAYDREAM_TOUCH_THUMBSTICK_TOUCH,
++	DAYDREAM_TOUCH_THUMBSTICK,
++	DAYDREAM_TOUCH_THUMBREST_TOUCH,
++	DAYDREAM_TOUCH_GRIP_POSE,
++	DAYDREAM_TOUCH_AIM_POSE,
++
+ 	DAYDREAM_INPUT_COUNT,
+ };
+ 
+@@ -241,9 +264,13 @@ daydream_get_fusion_pose(struct daydream_device *daydream,
+ {
+ 	out_relation->pose.orientation = daydream->fusion.rot;
+ 
+-	//! @todo assuming that orientation is actually currently tracked.
++	// The controller is 3DOF, but OpenXR apps expect a usable aim ray. Put it
++	// at chest height in front of the stage origin and report it as valid.
++	out_relation->pose.position = (struct xrt_vec3){0.f, 1.4f, -0.2f};
++
+ 	out_relation->relation_flags =
+-	    XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT;
++	    XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT |
++	    XRT_SPACE_RELATION_POSITION_VALID_BIT | XRT_SPACE_RELATION_POSITION_TRACKED_BIT;
+ }
+ 
+ static void
+@@ -269,6 +296,32 @@ daydream_device_destroy(struct xrt_device *xdev)
+ 	free(daydream);
+ }
+ 
++static void
++set_bool_input(struct daydream_device *dd, enum daydream_input_index index, uint64_t now, bool value)
++{
++	dd->base.inputs[index].timestamp = now;
++	dd->base.inputs[index].value.boolean = value;
++}
++
++static void
++set_vec1_input(struct daydream_device *dd, enum daydream_input_index index, uint64_t now, float value)
++{
++	dd->base.inputs[index].timestamp = now;
++	dd->base.inputs[index].value.vec1.x = value;
++}
++
++static void
++set_vec2_input(struct daydream_device *dd,
++               enum daydream_input_index index,
++               uint64_t now,
++               float x,
++               float y)
++{
++	dd->base.inputs[index].timestamp = now;
++	dd->base.inputs[index].value.vec2.x = x;
++	dd->base.inputs[index].value.vec2.y = y;
++}
++
+ static xrt_result_t
+ daydream_device_update_inputs(struct xrt_device *xdev)
+ {
+@@ -288,17 +341,41 @@ daydream_device_update_inputs(struct xrt_device *xdev)
+ 	// clang-format on
+ 
+ 	daydream->base.inputs[DAYDREAM_TOUCHPAD].timestamp = now;
+-	float x = (daydream->last.touchpad.y / 255.0) * 2.0 - 1.0;
++	float x = (daydream->last.touchpad.x / 255.0) * 2.0 - 1.0;
+ 	float y = (daydream->last.touchpad.y / 255.0) * 2.0 - 1.0;
+ 
+ 	// Device sets x and y to zero when no finger is detected on the pad.
+-	if (daydream->last.touchpad.x == 0 || daydream->last.touchpad.y == 0) {
++	bool touched = daydream->last.touchpad.x != 0 || daydream->last.touchpad.y != 0;
++	if (!touched) {
+ 		x = y = 0.0f;
+ 	}
+ 
+ 	daydream->base.inputs[DAYDREAM_TOUCHPAD].value.vec2.x = x;
+ 	daydream->base.inputs[DAYDREAM_TOUCHPAD].value.vec2.y = y;
+ 
++	// Oculus Touch compatibility layer.
++	bool click = (daydream->last.buttons & DAYDREAM_TOUCHPAD_BUTTON_MASK) != 0;
++	bool app = (daydream->last.buttons & DAYDREAM_CIRCLE_BUTTON_MASK) != 0;
++	bool home = (daydream->last.buttons & DAYDREAM_BAR_BUTTON_MASK) != 0;
++
++	set_bool_input(daydream, DAYDREAM_TOUCH_TRIGGER_TOUCH, now, touched);
++	set_vec1_input(daydream, DAYDREAM_TOUCH_TRIGGER_VALUE, now, click ? 1.0f : 0.0f);
++	set_vec1_input(daydream, DAYDREAM_TOUCH_SQUEEZE_VALUE, now, app ? 1.0f : 0.0f);
++	set_vec2_input(daydream, DAYDREAM_TOUCH_THUMBSTICK, now, x, -y);
++	set_bool_input(daydream, DAYDREAM_TOUCH_THUMBSTICK_TOUCH, now, touched);
++	set_bool_input(daydream, DAYDREAM_TOUCH_THUMBSTICK_CLICK, now, click);
++	set_bool_input(daydream, DAYDREAM_TOUCH_THUMBREST_TOUCH, now, false);
++	set_bool_input(daydream, DAYDREAM_TOUCH_A_CLICK, now, click);
++	set_bool_input(daydream, DAYDREAM_TOUCH_A_TOUCH, now, touched);
++	set_bool_input(daydream, DAYDREAM_TOUCH_B_CLICK, now, app);
++	set_bool_input(daydream, DAYDREAM_TOUCH_B_TOUCH, now, app);
++	set_bool_input(daydream, DAYDREAM_TOUCH_X_CLICK, now, home);
++	set_bool_input(daydream, DAYDREAM_TOUCH_X_TOUCH, now, home);
++	set_bool_input(daydream, DAYDREAM_TOUCH_Y_CLICK, now, false);
++	set_bool_input(daydream, DAYDREAM_TOUCH_Y_TOUCH, now, false);
++	set_bool_input(daydream, DAYDREAM_TOUCH_MENU_CLICK, now, app);
++	set_bool_input(daydream, DAYDREAM_TOUCH_SYSTEM_CLICK, now, home);
++
+ 	// Done now.
+ 
+ 	os_mutex_unlock(&daydream->lock);
+@@ -334,7 +411,33 @@ static struct xrt_binding_input_pair simple_inputs[4] = {
+     {XRT_INPUT_SIMPLE_AIM_POSE, XRT_INPUT_DAYDREAM_POSE},
+ };
+ 
+-static struct xrt_binding_profile binding_profiles[1] = {
++static struct xrt_binding_input_pair touch_inputs[] = {
++    {XRT_INPUT_TOUCH_X_CLICK, XRT_INPUT_TOUCH_X_CLICK},
++    {XRT_INPUT_TOUCH_X_TOUCH, XRT_INPUT_TOUCH_X_TOUCH},
++    {XRT_INPUT_TOUCH_Y_CLICK, XRT_INPUT_TOUCH_Y_CLICK},
++    {XRT_INPUT_TOUCH_Y_TOUCH, XRT_INPUT_TOUCH_Y_TOUCH},
++    {XRT_INPUT_TOUCH_MENU_CLICK, XRT_INPUT_TOUCH_MENU_CLICK},
++    {XRT_INPUT_TOUCH_A_CLICK, XRT_INPUT_TOUCH_A_CLICK},
++    {XRT_INPUT_TOUCH_A_TOUCH, XRT_INPUT_TOUCH_A_TOUCH},
++    {XRT_INPUT_TOUCH_B_CLICK, XRT_INPUT_TOUCH_B_CLICK},
++    {XRT_INPUT_TOUCH_B_TOUCH, XRT_INPUT_TOUCH_B_TOUCH},
++    {XRT_INPUT_TOUCH_SYSTEM_CLICK, XRT_INPUT_TOUCH_SYSTEM_CLICK},
++    {XRT_INPUT_TOUCH_SQUEEZE_VALUE, XRT_INPUT_TOUCH_SQUEEZE_VALUE},
++    {XRT_INPUT_TOUCH_TRIGGER_TOUCH, XRT_INPUT_TOUCH_TRIGGER_TOUCH},
++    {XRT_INPUT_TOUCH_TRIGGER_VALUE, XRT_INPUT_TOUCH_TRIGGER_VALUE},
++    {XRT_INPUT_TOUCH_THUMBSTICK_CLICK, XRT_INPUT_TOUCH_THUMBSTICK_CLICK},
++    {XRT_INPUT_TOUCH_THUMBSTICK_TOUCH, XRT_INPUT_TOUCH_THUMBSTICK_TOUCH},
++    {XRT_INPUT_TOUCH_THUMBSTICK, XRT_INPUT_TOUCH_THUMBSTICK},
++    {XRT_INPUT_TOUCH_THUMBREST_TOUCH, XRT_INPUT_TOUCH_THUMBREST_TOUCH},
++    {XRT_INPUT_TOUCH_GRIP_POSE, XRT_INPUT_TOUCH_GRIP_POSE},
++    {XRT_INPUT_TOUCH_AIM_POSE, XRT_INPUT_TOUCH_AIM_POSE},
++};
++
++static struct xrt_binding_output_pair touch_outputs[] = {
++    {XRT_OUTPUT_NAME_TOUCH_HAPTIC, XRT_OUTPUT_NAME_TOUCH_HAPTIC},
++};
++
++static struct xrt_binding_profile binding_profiles[2] = {
+     {
+         .name = XRT_DEVICE_SIMPLE_CONTROLLER,
+         .inputs = simple_inputs,
+@@ -342,6 +445,13 @@ static struct xrt_binding_profile binding_profiles[1] = {
+         .outputs = NULL,
+         .output_count = 0,
+     },
++    {
++        .name = XRT_DEVICE_TOUCH_CONTROLLER,
++        .inputs = touch_inputs,
++        .input_count = ARRAY_SIZE(touch_inputs),
++        .outputs = touch_outputs,
++        .output_count = ARRAY_SIZE(touch_outputs),
++    },
+ };
+ 
+ 
+@@ -351,11 +461,22 @@ static struct xrt_binding_profile binding_profiles[1] = {
+  *
+  */
+ 
++static xrt_result_t
++daydream_set_output(struct xrt_device *xdev,
++                    enum xrt_output_name name,
++                    const struct xrt_output_value *value)
++{
++	(void)xdev;
++	(void)name;
++	(void)value;
++	return XRT_SUCCESS;
++}
++
+ struct daydream_device *
+ daydream_device_create(struct os_ble_device *ble)
+ {
+ 	struct daydream_device *dd =
+-	    U_DEVICE_ALLOCATE(struct daydream_device, U_DEVICE_ALLOC_TRACKING_NONE, DAYDREAM_INPUT_COUNT, 0);
++	    U_DEVICE_ALLOCATE(struct daydream_device, U_DEVICE_ALLOC_TRACKING_NONE, DAYDREAM_INPUT_COUNT, 1);
+ 
+ 	dd->base.name = XRT_DEVICE_DAYDREAM;
+ 	dd->base.destroy = daydream_device_destroy;
+@@ -368,6 +489,30 @@ daydream_device_create(struct os_ble_device *ble)
+ 	dd->base.inputs[DAYDREAM_VOLUP_CLICK].name = XRT_INPUT_DAYDREAM_VOLUP_CLICK;
+ 	dd->base.inputs[DAYDREAM_VOLDN_CLICK].name = XRT_INPUT_DAYDREAM_VOLDN_CLICK;
+ 	dd->base.inputs[DAYDREAM_TOUCHPAD].name = XRT_INPUT_DAYDREAM_TOUCHPAD;
++
++	dd->base.inputs[DAYDREAM_TOUCH_X_CLICK].name = XRT_INPUT_TOUCH_X_CLICK;
++	dd->base.inputs[DAYDREAM_TOUCH_X_TOUCH].name = XRT_INPUT_TOUCH_X_TOUCH;
++	dd->base.inputs[DAYDREAM_TOUCH_Y_CLICK].name = XRT_INPUT_TOUCH_Y_CLICK;
++	dd->base.inputs[DAYDREAM_TOUCH_Y_TOUCH].name = XRT_INPUT_TOUCH_Y_TOUCH;
++	dd->base.inputs[DAYDREAM_TOUCH_MENU_CLICK].name = XRT_INPUT_TOUCH_MENU_CLICK;
++	dd->base.inputs[DAYDREAM_TOUCH_A_CLICK].name = XRT_INPUT_TOUCH_A_CLICK;
++	dd->base.inputs[DAYDREAM_TOUCH_A_TOUCH].name = XRT_INPUT_TOUCH_A_TOUCH;
++	dd->base.inputs[DAYDREAM_TOUCH_B_CLICK].name = XRT_INPUT_TOUCH_B_CLICK;
++	dd->base.inputs[DAYDREAM_TOUCH_B_TOUCH].name = XRT_INPUT_TOUCH_B_TOUCH;
++	dd->base.inputs[DAYDREAM_TOUCH_SYSTEM_CLICK].name = XRT_INPUT_TOUCH_SYSTEM_CLICK;
++	dd->base.inputs[DAYDREAM_TOUCH_SQUEEZE_VALUE].name = XRT_INPUT_TOUCH_SQUEEZE_VALUE;
++	dd->base.inputs[DAYDREAM_TOUCH_TRIGGER_TOUCH].name = XRT_INPUT_TOUCH_TRIGGER_TOUCH;
++	dd->base.inputs[DAYDREAM_TOUCH_TRIGGER_VALUE].name = XRT_INPUT_TOUCH_TRIGGER_VALUE;
++	dd->base.inputs[DAYDREAM_TOUCH_THUMBSTICK_CLICK].name = XRT_INPUT_TOUCH_THUMBSTICK_CLICK;
++	dd->base.inputs[DAYDREAM_TOUCH_THUMBSTICK_TOUCH].name = XRT_INPUT_TOUCH_THUMBSTICK_TOUCH;
++	dd->base.inputs[DAYDREAM_TOUCH_THUMBSTICK].name = XRT_INPUT_TOUCH_THUMBSTICK;
++	dd->base.inputs[DAYDREAM_TOUCH_THUMBREST_TOUCH].name = XRT_INPUT_TOUCH_THUMBREST_TOUCH;
++	dd->base.inputs[DAYDREAM_TOUCH_GRIP_POSE].name = XRT_INPUT_TOUCH_GRIP_POSE;
++	dd->base.inputs[DAYDREAM_TOUCH_AIM_POSE].name = XRT_INPUT_TOUCH_AIM_POSE;
++
++	dd->base.outputs[0].name = XRT_OUTPUT_NAME_TOUCH_HAPTIC;
++
++	dd->base.set_output = daydream_set_output;
+ 	dd->base.binding_profiles = binding_profiles;
+ 	dd->base.binding_profile_count = ARRAY_SIZE(binding_profiles);
+ 

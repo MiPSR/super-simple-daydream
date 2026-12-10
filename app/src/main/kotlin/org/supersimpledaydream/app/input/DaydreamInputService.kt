@@ -51,6 +51,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         when (intent?.action) {
             ACTION_RECENTER -> manager?.recenterAll()
             ACTION_DISCONNECT -> intent.getStringExtra(EXTRA_ADDRESS)?.let { manager?.disconnect(it) }
+            ACTION_RECONNECT -> intent.getStringExtra(EXTRA_ADDRESS)?.let { manager?.reconnect(it) }
         }
         return START_STICKY
     }
@@ -128,6 +129,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     companion object {
         const val ACTION_RECENTER = "org.supersimpledaydream.app.action.RECENTER"
         const val ACTION_DISCONNECT = "org.supersimpledaydream.app.action.DISCONNECT"
+        const val ACTION_RECONNECT = "org.supersimpledaydream.app.action.RECONNECT"
         const val EXTRA_ADDRESS = "org.supersimpledaydream.app.extra.ADDRESS"
 
         private const val TAG = "DaydreamInput"

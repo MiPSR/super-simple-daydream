@@ -46,6 +46,8 @@ class DaydreamControllerManager(
     private val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
     private val states = LinkedHashMap<String, ControllerState>()
     private val connections = LinkedHashMap<String, DaydreamControllerConnection>()
+    private val knownDevices = LinkedHashMap<String, BluetoothDevice>()
+    private val suppressed = LinkedHashSet<String>()
     private var scanning = false
     private var bondReceiverRegistered = false
 
@@ -71,8 +73,14 @@ class DaydreamControllerManager(
     fun recenterAll() = connections.values.forEach { it.recenter() }
 
     fun disconnect(address: String) {
+        suppressed += address
         connections.remove(address)?.disconnect()
         updateState(address) { it.copy(connected = false, packet = null) }
+    }
+
+    fun reconnect(address: String) {
+        suppressed -= address
+        knownDevices[address]?.let { connect(it) }
     }
 
     fun assignHand(address: String, hand: Hand) {
@@ -105,6 +113,8 @@ class DaydreamControllerManager(
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device
+            knownDevices[device.address] = device
+            if (device.address in suppressed) return
             if (connections.containsKey(device.address)) return
             if (connections.size >= MAX_CONTROLLERS) {
                 stopScan()

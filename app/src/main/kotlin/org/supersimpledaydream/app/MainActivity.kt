@@ -304,10 +304,15 @@ class MainActivity : Activity() {
                 },
             )
             row.addView(
-                button("Disconnect") {
+                button(if (controller.connected) "Disconnect" else "Connect") {
+                    val action = if (controller.connected) {
+                        DaydreamInputService.ACTION_DISCONNECT
+                    } else {
+                        DaydreamInputService.ACTION_RECONNECT
+                    }
                     startService(
                         Intent(this, DaydreamInputService::class.java)
-                            .setAction(DaydreamInputService.ACTION_DISCONNECT)
+                            .setAction(action)
                             .putExtra(DaydreamInputService.EXTRA_ADDRESS, controller.address),
                     )
                 },
