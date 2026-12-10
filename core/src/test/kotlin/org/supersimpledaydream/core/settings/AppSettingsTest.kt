@@ -38,6 +38,8 @@ private fun roundTrip() {
             ipdMeters = 0.07f,
             requestedRefreshRateHz = 90f,
             foveationEnabled = false,
+            distortionK1 = 0.2f,
+            distortionK2 = 0.05f,
         ),
         tracking = TrackingPreferences(lockState = LockState.POSITION, recenterOnStart = false),
         mappings = AppSettings.DEFAULT_MAPPINGS + (DeviceSlot.RIGHT to "singleDaydreamRight"),
@@ -56,11 +58,13 @@ private fun invalidValuesFallBack() {
             AppSettings.KEY_IPD to "-3",
             AppSettings.KEY_REFRESH_RATE to "0",
             AppSettings.KEY_LOCK_STATE to "NOPE",
+            AppSettings.KEY_DISTORTION_K1 to "9",
         ),
     )
     assertClose(1f, restored.display.horizontalUsage, "invalid float keeps default")
     assertClose(1f, restored.display.verticalUsage, "usage clamped")
     assertClose(0f, restored.display.ipdMeters, "IPD clamped")
+    assertClose(0.6f, restored.display.distortionK1, "distortion clamped")
     assertTrue(restored.display.requestedRefreshRateHz == null, "zero rate is no request")
     assertTrue(restored.tracking.lockState == LockState.UNLOCKED, "unknown lock falls back")
 }

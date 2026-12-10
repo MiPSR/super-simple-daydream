@@ -10,6 +10,9 @@ data class DisplayPreferences(
     /** null means "use the display's current rate". */
     val requestedRefreshRateHz: Float? = null,
     val foveationEnabled: Boolean = true,
+    /** Lens distortion compensation, 0 disables the distortion pass. */
+    val distortionK1: Float = 0f,
+    val distortionK2: Float = 0f,
 )
 
 data class TrackingPreferences(
@@ -34,6 +37,8 @@ data class AppSettings(
         put(KEY_IPD, display.ipdMeters.toString())
         display.requestedRefreshRateHz?.let { put(KEY_REFRESH_RATE, it.toString()) }
         put(KEY_FOVEATION, display.foveationEnabled.toString())
+        put(KEY_DISTORTION_K1, display.distortionK1.toString())
+        put(KEY_DISTORTION_K2, display.distortionK2.toString())
         put(KEY_LOCK_STATE, tracking.lockState.name)
         put(KEY_RECENTER_ON_START, tracking.recenterOnStart.toString())
         mappings.forEach { (slot, name) -> put("$KEY_MAPPING_PREFIX${slot.name}", name) }
@@ -52,6 +57,8 @@ data class AppSettings(
         const val KEY_IPD = "display.ipdMeters"
         const val KEY_REFRESH_RATE = "display.refreshRateHz"
         const val KEY_FOVEATION = "display.foveationEnabled"
+        const val KEY_DISTORTION_K1 = "display.distortionK1"
+        const val KEY_DISTORTION_K2 = "display.distortionK2"
         const val KEY_LOCK_STATE = "tracking.lockState"
         const val KEY_RECENTER_ON_START = "tracking.recenterOnStart"
         const val KEY_MAPPING_PREFIX = "mapping."
@@ -79,6 +86,8 @@ data class AppSettings(
                     requestedRefreshRateHz = values[KEY_REFRESH_RATE]?.toFloatOrNull()
                         ?.takeIf { it > 0f },
                     foveationEnabled = values.bool(KEY_FOVEATION, true),
+                    distortionK1 = values.float(KEY_DISTORTION_K1, 0f).coerceIn(0f, 0.6f),
+                    distortionK2 = values.float(KEY_DISTORTION_K2, 0f).coerceIn(0f, 0.3f),
                 ),
                 tracking = TrackingPreferences(
                     lockState = LockState.entries.firstOrNull { it.name == values[KEY_LOCK_STATE] }

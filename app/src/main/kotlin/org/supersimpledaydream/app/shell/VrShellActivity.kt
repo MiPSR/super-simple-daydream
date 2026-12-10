@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -77,6 +80,8 @@ class VrShellActivity : Activity(), SensorEventListener {
             ipdMeters = settings.display.ipdMeters
             horizontalUsage = settings.display.horizontalUsage
             verticalUsage = settings.display.verticalUsage
+            distortionK1 = settings.display.distortionK1
+            distortionK2 = settings.display.distortionK2
         }
 
         surfaceView = GLSurfaceView(this).apply {
@@ -216,8 +221,21 @@ class VrShellActivity : Activity(), SensorEventListener {
         scrollOffset = layout.scrollOffset
         this.layout = layout
 
-        renderer.panelBitmap = panelPainter.draw(layout, lockState)
+        renderer.panelBitmap = panelPainter.draw(layout, lockState, appIcons())
         renderer.panelVersion += 1
+    }
+
+    private fun appIcons(): Map<String, Bitmap?> = apps.associate { app ->
+        app.packageName to app.icon?.let(::drawableToBitmap)
+    }
+
+    private fun drawableToBitmap(drawable: Drawable): Bitmap {
+        val size = ICON_SIZE_PX
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        return bitmap
     }
 
     private fun ensureInputService() {
@@ -259,6 +277,7 @@ class VrShellActivity : Activity(), SensorEventListener {
 
     companion object {
         private const val PANEL_SIZE = 1024
+        private const val ICON_SIZE_PX = 96
         private const val REQUEST_INPUT_PERMISSIONS = 2
     }
 }

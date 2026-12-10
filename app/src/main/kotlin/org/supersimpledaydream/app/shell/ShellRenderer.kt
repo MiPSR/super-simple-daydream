@@ -9,6 +9,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import org.supersimpledaydream.core.display.DisplaySettings
 import org.supersimpledaydream.core.display.Eye
+import org.supersimpledaydream.core.display.Viewport
 import org.supersimpledaydream.core.math.Quat
 import org.supersimpledaydream.core.math.Vec3
 import org.supersimpledaydream.core.render.Mat4
@@ -34,15 +35,20 @@ class ShellRenderer : GLSurfaceView.Renderer {
     @Volatile var ipdMeters: Float = 0.064f
     @Volatile var horizontalUsage: Float = 1f
     @Volatile var verticalUsage: Float = 1f
+    @Volatile var distortionK1: Float = 0f
+    @Volatile var distortionK2: Float = 0f
 
     private var surfaceWidth = 1
     private var surfaceHeight = 1
     private var backgroundProgram = 0
     private var panelProgram = 0
+    private var distortionProgram = 0
     private var quadBuffer = 0
     private var panelTexture = 0
     private var cursorTexture = 0
     private var uploadedPanelVersion = -1
+    private var framebuffer = 0
+    private var framebufferTexture = 0
 
     private val attribs = HashMap<String, Int>()
     private val uniforms = HashMap<String, Int>()
@@ -60,6 +66,7 @@ class ShellRenderer : GLSurfaceView.Renderer {
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         backgroundProgram = link(BACKGROUND_VERTEX, BACKGROUND_FRAGMENT)
         panelProgram = link(PANEL_VERTEX, PANEL_FRAGMENT)
+        distortionProgram = link(DISTORTION_VERTEX, DISTORTION_FRAGMENT)
 
         val buffers = IntArray(1)
         GLES20.glGenBuffers(1, buffers, 0)
@@ -89,12 +96,52 @@ class ShellRenderer : GLSurfaceView.Renderer {
         surfaceWidth = width.coerceAtLeast(1)
         surfaceHeight = height.coerceAtLeast(1)
         GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        createFramebuffer()
+    }
+
+    private fun createFramebuffer() {
+        if (framebuffer != 0) {
+            GLES20.glDeleteFramebuffers(1, intArrayOf(framebuffer), 0)
+            framebuffer = 0
+        }
+        if (framebufferTexture != 0) {
+            GLES20.glDeleteTextures(1, intArrayOf(framebufferTexture), 0)
+            framebufferTexture = 0
+        }
+
+        val textures = IntArray(1)
+        GLES20.glGenTextures(1, textures, 0)
+        framebufferTexture = textures[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, framebufferTexture)
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA,
+            surfaceWidth, surfaceHeight, 0,
+            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null,
+        )
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+        val buffers = IntArray(1)
+        GLES20.glGenFramebuffers(1, buffers, 0)
+        framebuffer = buffers[0]
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffer)
+        GLES20.glFramebufferTexture2D(
+            GLES20.GL_FRAMEBUFFER,
+            GLES20.GL_COLOR_ATTACHMENT0,
+            GLES20.GL_TEXTURE_2D,
+            framebufferTexture,
+            0,
+        )
+        val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
+            throw IllegalStateException("Framebuffer incomplete: $status")
+        }
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        GLES20.glClearColor(0f, 0f, 0f, 1f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-
         val bitmap = panelBitmap
         if (bitmap != null && panelVersion != uploadedPanelVersion) {
             if (panelTexture == 0) {
@@ -115,22 +162,74 @@ class ShellRenderer : GLSurfaceView.Renderer {
             ipdMeters = ipdMeters,
         )
 
-        for (eye in Eye.entries) {
-            val viewport = display.viewport(eye)
-            GLES20.glViewport(
-                viewport.x,
-                surfaceHeight - viewport.y - viewport.height,
-                viewport.width,
-                viewport.height,
-            )
-            val aspect = viewport.width.toFloat() / viewport.height
-            val projection = Mat4.perspective(FOV_Y_RADIANS, aspect, 0.05f, 100f)
-            val eyeOffset = display.eyeOffsetMeters(eye)
+        val useDistortion = (distortionK1 != 0f || distortionK2 != 0f) && framebuffer != 0
+        GLES20.glBindFramebuffer(
+            GLES20.GL_FRAMEBUFFER,
+            if (useDistortion) framebuffer else 0,
+        )
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
-            drawBackground(aspect, eyeOffset)
-            drawPanel(projection, eyeOffset)
-            drawCursor(projection, eyeOffset)
+        for (eye in Eye.entries) {
+            drawEye(display, eye)
         }
+
+        if (useDistortion) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            for (eye in Eye.entries) {
+                val viewport = display.viewport(eye)
+                val glViewportY = surfaceHeight - viewport.y - viewport.height
+                GLES20.glViewport(viewport.x, glViewportY, viewport.width, viewport.height)
+                drawDistortion(viewport, glViewportY)
+            }
+        }
+
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+    }
+
+    private fun drawEye(display: DisplaySettings, eye: Eye) {
+        val viewport = display.viewport(eye)
+        GLES20.glViewport(
+            viewport.x,
+            surfaceHeight - viewport.y - viewport.height,
+            viewport.width,
+            viewport.height,
+        )
+        val aspect = viewport.width.toFloat() / viewport.height
+        val projection = Mat4.perspective(FOV_Y_RADIANS, aspect, 0.05f, 100f)
+        val eyeOffset = display.eyeOffsetMeters(eye)
+
+        drawBackground(aspect, eyeOffset)
+        drawPanel(projection, eyeOffset)
+        drawCursor(projection, eyeOffset)
+    }
+
+    private fun drawDistortion(viewport: Viewport, glViewportY: Int) {
+        GLES20.glUseProgram(distortionProgram)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, framebufferTexture)
+        GLES20.glUniform1i(uniform(distortionProgram, "uTexture"), 0)
+        GLES20.glUniform2f(
+            uniform(distortionProgram, "uTextureSize"),
+            surfaceWidth.toFloat(),
+            surfaceHeight.toFloat(),
+        )
+        GLES20.glUniform4f(
+            uniform(distortionProgram, "uViewport"),
+            viewport.x.toFloat(),
+            glViewportY.toFloat(),
+            viewport.width.toFloat(),
+            viewport.height.toFloat(),
+        )
+        GLES20.glUniform1f(
+            uniform(distortionProgram, "uAspect"),
+            viewport.width.toFloat() / viewport.height,
+        )
+        GLES20.glUniform1f(uniform(distortionProgram, "uK1"), distortionK1)
+        GLES20.glUniform1f(uniform(distortionProgram, "uK2"), distortionK2)
+        bindQuad(distortionProgram, withUv = false)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
     }
 
     private fun updateHeadMatrix() {
@@ -336,6 +435,39 @@ class ShellRenderer : GLSurfaceView.Renderer {
             void main() {
                 vec4 c = texture2D(uTexture, vUv);
                 gl_FragColor = c * uTint;
+            }
+        """
+
+        private const val DISTORTION_VERTEX = """
+            attribute vec3 aPos;
+            void main() {
+                gl_Position = vec4(aPos.xy * 2.0, 0.0, 1.0);
+            }
+        """
+
+        private const val DISTORTION_FRAGMENT = """
+            precision mediump float;
+            uniform sampler2D uTexture;
+            uniform vec2 uTextureSize;
+            uniform vec4 uViewport;
+            uniform float uAspect;
+            uniform float uK1;
+            uniform float uK2;
+            void main() {
+                vec2 uv = (gl_FragCoord.xy - uViewport.xy) / uViewport.zw;
+                vec2 p = uv * 2.0 - 1.0;
+                p.x *= uAspect;
+                float r2 = dot(p, p);
+                float scale = 1.0 + uK1 * r2 + uK2 * r2 * r2;
+                vec2 distorted = p * scale;
+                distorted.x /= uAspect;
+                vec2 uv2 = distorted * 0.5 + 0.5;
+                if (uv2.x < 0.0 || uv2.x > 1.0 || uv2.y < 0.0 || uv2.y > 1.0) {
+                    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                } else {
+                    vec2 texUv = (uViewport.xy + uv2 * uViewport.zw) / uTextureSize;
+                    gl_FragColor = texture2D(uTexture, texUv);
+                }
             }
         """
     }

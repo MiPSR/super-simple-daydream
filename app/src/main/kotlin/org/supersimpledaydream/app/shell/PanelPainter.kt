@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import org.supersimpledaydream.core.shell.PanelLayout
 import org.supersimpledaydream.core.shell.UiRect
@@ -40,8 +41,13 @@ class PanelPainter(private val width: Int, private val height: Int) {
         textSize = height * 0.022f
         typeface = Typeface.create("sans", Typeface.NORMAL)
     }
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    fun draw(layout: PanelLayout, lockState: LockState): Bitmap {
+    fun draw(
+        layout: PanelLayout,
+        lockState: LockState,
+        icons: Map<String, Bitmap?> = emptyMap(),
+    ): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val radius = width * 0.035f
@@ -74,12 +80,35 @@ class PanelPainter(private val width: Int, private val height: Int) {
             val rowRadius = radius * 0.5f
             canvas.drawRoundRect(r.left, r.top, r.right, r.bottom, rowRadius, rowRadius, rowPaint)
             canvas.drawRoundRect(r.left, r.top, r.right, r.bottom, rowRadius, rowRadius, rowBorderPaint)
+
+            var textLeft = r.left + width * 0.03f
+            icons[entry.id]?.let { icon ->
+                val iconSize = r.height * 0.7f
+                val iconTop = r.top + (r.height - iconSize) / 2f
+                canvas.drawBitmap(
+                    icon,
+                    null,
+                    RectF(textLeft, iconTop, textLeft + iconSize, iconTop + iconSize),
+                    iconPaint,
+                )
+                textLeft += iconSize + width * 0.02f
+            }
+
             canvas.drawText(
                 entry.label,
-                r.left + width * 0.03f,
+                textLeft,
                 r.top + r.height / 2f - (textPaint.ascent() + textPaint.descent()) / 2f,
                 textPaint,
             )
+        }
+
+        if (layout.entries.isNotEmpty()) {
+            if (layout.canScrollUp) {
+                canvas.drawText("▲", layout.panel.right - width * 0.06f, layout.entries.first().rect.top, smallPaint)
+            }
+            if (layout.canScrollDown) {
+                canvas.drawText("▼", layout.panel.right - width * 0.06f, layout.dock.top - height * 0.01f, smallPaint)
+            }
         }
 
         val dockRadius = radius * 0.6f

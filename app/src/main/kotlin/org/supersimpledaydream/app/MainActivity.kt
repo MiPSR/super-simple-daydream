@@ -146,6 +146,30 @@ class MainActivity : Activity() {
             },
             format = { value -> "${(value * 1000).roundToInt()} mm" },
         )
+        addSlider(
+            root = root,
+            title = "Lens distortion k1",
+            initial = settings.display.distortionK1,
+            min = 0f,
+            max = 0.5f,
+            onChange = { value ->
+                settings = settings.copy(display = settings.display.copy(distortionK1 = value))
+                persist()
+            },
+            format = { value -> java.lang.String.format(java.util.Locale.ROOT, "%.2f", value) },
+        )
+        addSlider(
+            root = root,
+            title = "Lens distortion k2",
+            initial = settings.display.distortionK2,
+            min = 0f,
+            max = 0.2f,
+            onChange = { value ->
+                settings = settings.copy(display = settings.display.copy(distortionK2 = value))
+                persist()
+            },
+            format = { value -> java.lang.String.format(java.util.Locale.ROOT, "%.2f", value) },
+        )
 
         addRefreshRateSpinner(root)
 
