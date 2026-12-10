@@ -15,6 +15,7 @@ import org.supersimpledaydream.app.input.DaydreamControllerManager.ControllerSta
 import org.supersimpledaydream.app.settings.SettingsRepository
 import org.supersimpledaydream.app.shell.VrShellActivity
 import org.supersimpledaydream.core.daydream.DaydreamPacket
+import org.supersimpledaydream.core.input.DeviceSlot
 
 /**
  * Keeps the Daydream BLE connections alive while other apps (WiVRn, games)
@@ -27,6 +28,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     private var lastHome = false
     private var homeClicks = 0
     private var firstHomeClickAt = 0L
+    private var lastAssignedHand: DaydreamControllerManager.Hand? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -52,6 +54,16 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
             ACTION_RECENTER -> manager?.recenterAll()
             ACTION_DISCONNECT -> intent.getStringExtra(EXTRA_ADDRESS)?.let { manager?.disconnect(it) }
             ACTION_RECONNECT -> intent.getStringExtra(EXTRA_ADDRESS)?.let { manager?.reconnect(it) }
+            ACTION_ASSIGN_HAND -> {
+                val address = intent.getStringExtra(EXTRA_ADDRESS)
+                val handName = intent.getStringExtra(EXTRA_HAND)
+                val hand = DaydreamControllerManager.Hand.entries.firstOrNull { it.name == handName }
+                val slot = DeviceSlot.entries.firstOrNull { it.name == handName }
+                if (address != null && hand != null && slot != null) {
+                    manager?.assignHand(address, hand)
+                    NativeDaydream.setHand(slot)
+                }
+            }
         }
         return START_STICKY
     }
@@ -66,6 +78,20 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
 
     override fun onControllersChanged(controllers: List<ControllerState>) {
         ControllerStatusRegistry.update(controllers)
+
+        controllers.firstOrNull { it.connected }?.let { controller ->
+            if (controller.hand != lastAssignedHand) {
+                lastAssignedHand = controller.hand
+                NativeDaydream.setHand(
+                    if (controller.hand == DaydreamControllerManager.Hand.LEFT) {
+                        DeviceSlot.LEFT
+                    } else {
+                        DeviceSlot.RIGHT
+                    },
+                )
+            }
+        }
+
         controllers.firstOrNull { it.connected && it.packet != null }?.packet?.let(::handleShellShortcut)
 
         val text = if (controllers.isEmpty()) {
@@ -86,6 +112,13 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
 
     private fun handleShellShortcut(packet: DaydreamPacket) {
         val home = packet.buttons.home
+        if (VrShellActivity.isForeground) {
+            // The shell handles home itself (click exits, hold recenters).
+            homeClicks = 0
+            lastHome = home
+            return
+        }
+
         if (home && !lastHome) {
             val now = SystemClock.elapsedRealtime()
             if (now - firstHomeClickAt > DOUBLE_CLICK_MILLIS) {
@@ -130,7 +163,9 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         const val ACTION_RECENTER = "org.supersimpledaydream.app.action.RECENTER"
         const val ACTION_DISCONNECT = "org.supersimpledaydream.app.action.DISCONNECT"
         const val ACTION_RECONNECT = "org.supersimpledaydream.app.action.RECONNECT"
+        const val ACTION_ASSIGN_HAND = "org.supersimpledaydream.app.action.ASSIGN_HAND"
         const val EXTRA_ADDRESS = "org.supersimpledaydream.app.extra.ADDRESS"
+        const val EXTRA_HAND = "org.supersimpledaydream.app.extra.HAND"
 
         private const val TAG = "DaydreamInput"
         private const val CHANNEL_ID = "daydream_input"

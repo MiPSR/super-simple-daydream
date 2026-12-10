@@ -1,5 +1,7 @@
 package org.supersimpledaydream.app.input
 
+import org.supersimpledaydream.core.input.DeviceSlot
+
 /**
  * Feeds Daydream data into Monado's runtime.
  *
@@ -11,6 +13,7 @@ object NativeDaydream {
     private var loaded = false
     private external fun nativePushPacket(packet: ByteArray)
     private external fun nativeSetRuntimeIpd(ipdMeters: Float)
+    private external fun nativeSetRuntimeHand(hand: Int)
 
     fun push(packet: ByteArray) {
         if (!ensureLoaded()) return
@@ -20,6 +23,11 @@ object NativeDaydream {
     fun setIpd(ipdMeters: Float) {
         if (!ensureLoaded()) return
         runCatching { nativeSetRuntimeIpd(ipdMeters) }
+    }
+
+    fun setHand(slot: DeviceSlot) {
+        if (!ensureLoaded()) return
+        runCatching { nativeSetRuntimeHand(if (slot == DeviceSlot.LEFT) 0 else 1) }
     }
 
     private fun ensureLoaded(): Boolean {

@@ -14,6 +14,9 @@ import android.hardware.SensorManager
 import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.Surface
 import android.view.View
 import android.view.WindowManager
@@ -55,10 +58,34 @@ class VrShellActivity : Activity(), SensorEventListener {
 
     private var lastClick = false
     private var lastHome = false
+    private var clickArmed = false
+    private var homeArmed = false
     private var lastApp = false
     private var lastVolumeUp = false
     private var lastVolumeDown = false
     private var permissionsRequested = false
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var homeDownAt = 0L
+    private var homeConsumed = false
+    private var holdProgress: Float? = null
+
+    private val holdTick = object : Runnable {
+        override fun run() {
+            val elapsed = SystemClock.elapsedRealtime() - homeDownAt
+            val progress = (elapsed.toFloat() / HOLD_TO_RECENTER_MS).coerceIn(0f, 1f)
+            holdProgress = progress
+            if (progress >= 1f) {
+                homeConsumed = true
+                recenter()
+                holdProgress = null
+                handler.removeCallbacks(this)
+            } else {
+                handler.postDelayed(this, HOLD_TICK_MS)
+            }
+            rebuildPanel()
+        }
+    }
 
     private val rotationMatrix = FloatArray(9)
     private val remapped = FloatArray(9)
@@ -99,6 +126,7 @@ class VrShellActivity : Activity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
+        isForeground = true
         surfaceView.onResume()
         rotationSensor?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
@@ -110,6 +138,8 @@ class VrShellActivity : Activity(), SensorEventListener {
     }
 
     override fun onPause() {
+        isForeground = false
+        handler.removeCallbacksAndMessages(null)
         sensorManager.unregisterListener(this)
         ControllerStatusRegistry.removeListener(controllerListener)
         surfaceView.onPause()
@@ -165,10 +195,30 @@ class VrShellActivity : Activity(), SensorEventListener {
             renderer.cursorY = cursorY
         }
 
-        if (packet.buttons.touchpadClick && !lastClick) handleClick()
+        if (!packet.buttons.touchpadClick) clickArmed = true
+        if (clickArmed && packet.buttons.touchpadClick && !lastClick) handleClick()
         lastClick = packet.buttons.touchpadClick
 
-        if (packet.buttons.home && !lastHome) recenter()
+        if (!packet.buttons.home) homeArmed = true
+        if (!homeArmed) {
+            lastHome = packet.buttons.home
+            return
+        }
+
+        if (packet.buttons.home && !lastHome) {
+            homeDownAt = SystemClock.elapsedRealtime()
+            homeConsumed = false
+            handler.post(holdTick)
+        } else if (!packet.buttons.home && lastHome) {
+            handler.removeCallbacks(holdTick)
+            val elapsed = SystemClock.elapsedRealtime() - homeDownAt
+            if (!homeConsumed && elapsed < HOLD_TO_RECENTER_MS) {
+                finish()
+                return
+            }
+            holdProgress = null
+            rebuildPanel()
+        }
         lastHome = packet.buttons.home
 
         if (packet.buttons.menu && !lastApp) cycleLock()
@@ -236,7 +286,7 @@ class VrShellActivity : Activity(), SensorEventListener {
         scrollOffset = layout.scrollOffset
         this.layout = layout
 
-        renderer.panelBitmap = panelPainter.draw(layout, lockState, appIcons())
+        renderer.panelBitmap = panelPainter.draw(layout, lockState, appIcons(), holdProgress)
         renderer.panelVersion += 1
     }
 
@@ -291,9 +341,14 @@ class VrShellActivity : Activity(), SensorEventListener {
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     companion object {
+        /** True while the shell activity is in front. */
+        @Volatile var isForeground = false
+
         private const val PANEL_SIZE = 1024
         private const val ICON_SIZE_PX = 96
         private const val REQUEST_INPUT_PERMISSIONS = 2
         private const val POINTER_SENSITIVITY = 1.5f
+        private const val HOLD_TO_RECENTER_MS = 1200L
+        private const val HOLD_TICK_MS = 80L
     }
 }

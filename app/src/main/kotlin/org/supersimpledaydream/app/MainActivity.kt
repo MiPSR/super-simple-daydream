@@ -29,6 +29,7 @@ import org.supersimpledaydream.app.launcher.VrAppCatalog
 import org.supersimpledaydream.app.runtime.NativeRuntime
 import org.supersimpledaydream.app.settings.SettingsRepository
 import org.supersimpledaydream.app.shell.VrShellActivity
+import org.supersimpledaydream.core.input.DeviceSlot
 import org.supersimpledaydream.core.settings.AppSettings
 
 class MainActivity : Activity() {
@@ -301,6 +302,17 @@ class MainActivity : Activity() {
                     text = "${controller.hand.name.lowercase()} ${controller.address} $status"
                     textSize = 14f
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                },
+            )
+            row.addView(
+                button(if (controller.hand == DaydreamControllerManager.Hand.LEFT) "L" else "R") {
+                    val next = if (controller.hand == DaydreamControllerManager.Hand.LEFT) "RIGHT" else "LEFT"
+                    startService(
+                        Intent(this, DaydreamInputService::class.java)
+                            .setAction(DaydreamInputService.ACTION_ASSIGN_HAND)
+                            .putExtra(DaydreamInputService.EXTRA_ADDRESS, controller.address)
+                            .putExtra(DaydreamInputService.EXTRA_HAND, next),
+                    )
                 },
             )
             row.addView(

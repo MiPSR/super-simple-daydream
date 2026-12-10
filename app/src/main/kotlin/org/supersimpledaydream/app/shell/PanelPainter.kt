@@ -42,11 +42,25 @@ class PanelPainter(private val width: Int, private val height: Int) {
         typeface = Typeface.create("sans", Typeface.NORMAL)
     }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val holdBackgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6000000.toInt() }
+    private val holdArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = width * 0.012f
+        strokeCap = Paint.Cap.ROUND
+        color = 0xFF4DA3FF.toInt()
+    }
+    private val holdTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = height * 0.028f
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans", Typeface.NORMAL)
+    }
 
     fun draw(
         layout: PanelLayout,
         lockState: LockState,
         icons: Map<String, Bitmap?> = emptyMap(),
+        holdProgress: Float? = null,
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -119,6 +133,28 @@ class PanelPainter(private val width: Int, private val height: Int) {
         drawDockButton(canvas, layout.recenter, "Recenter")
         drawDockButton(canvas, layout.lock, if (lockState == LockState.UNLOCKED) "Lock" else "Locked")
         drawDockButton(canvas, layout.exit, "Exit")
+
+        holdProgress?.let { progress ->
+            val size = width * 0.22f
+            val centerBox = RectF(
+                width / 2f - size / 2f,
+                height / 2f - size / 2f,
+                width / 2f + size / 2f,
+                height / 2f + size / 2f,
+            )
+            canvas.drawRoundRect(
+                centerBox.left, centerBox.top, centerBox.right, centerBox.bottom,
+                centerBox.width() * 0.12f, centerBox.width() * 0.12f, holdBackgroundPaint,
+            )
+            val inset = centerBox.width() * 0.18f
+            val arc = RectF(
+                centerBox.left + inset, centerBox.top + inset,
+                centerBox.right - inset, centerBox.bottom - inset,
+            )
+            canvas.drawArc(arc, -90f, 360f * progress, false, holdArcPaint)
+            val label = if (progress >= 1f) "Recentered" else "Recenter"
+            canvas.drawText(label, centerBox.centerX(), centerBox.centerY() + holdTextPaint.textSize * 0.35f, holdTextPaint)
+        }
 
         return bitmap
     }
