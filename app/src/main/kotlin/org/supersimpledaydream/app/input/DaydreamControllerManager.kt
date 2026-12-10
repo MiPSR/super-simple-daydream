@@ -70,6 +70,11 @@ class DaydreamControllerManager(
 
     fun recenterAll() = connections.values.forEach { it.recenter() }
 
+    fun disconnect(address: String) {
+        connections.remove(address)?.disconnect()
+        updateState(address) { it.copy(connected = false, packet = null) }
+    }
+
     fun assignHand(address: String, hand: Hand) {
         updateState(address) { it.copy(hand = hand) }
     }

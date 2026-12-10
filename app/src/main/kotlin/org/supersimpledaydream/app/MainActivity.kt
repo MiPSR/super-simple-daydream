@@ -7,7 +7,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -26,14 +28,14 @@ import org.supersimpledaydream.app.launcher.VrAppCatalog
 import org.supersimpledaydream.app.runtime.NativeRuntime
 import org.supersimpledaydream.app.settings.SettingsRepository
 import org.supersimpledaydream.core.settings.AppSettings
-import org.supersimpledaydream.core.tracking.LockState
 
 class MainActivity : Activity() {
     private lateinit var repository: SettingsRepository
     private lateinit var settings: AppSettings
-    private lateinit var controllerStatus: TextView
-    private lateinit var lockButton: Button
-    private lateinit var runtimeSummary: TextView
+    private lateinit var controllerList: LinearLayout
+
+    private var permissionsRequested = false
+    private var serviceStarted = false
 
     private val controllerListener: (List<DaydreamControllerManager.ControllerState>) -> Unit = {
         runOnUiThread { renderControllers(it) }
@@ -46,13 +48,19 @@ class MainActivity : Activity() {
 
         setContentView(buildContentView())
         applyToRuntime()
-        requestInputPermissions()
-        startForegroundService(Intent(this, DaydreamInputService::class.java))
     }
 
     override fun onResume() {
         super.onResume()
         ControllerStatusRegistry.addListener(controllerListener)
+
+        when {
+            hasBluetoothPermissions() -> startInputService()
+            !permissionsRequested -> {
+                permissionsRequested = true
+                requestInputPermissions()
+            }
+        }
     }
 
     override fun onPause() {
@@ -60,30 +68,44 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_INPUT_PERMISSIONS) return
+
+        if (hasBluetoothPermissions()) {
+            startInputService()
+        } else {
+            toast("Bluetooth permission is required for the controllers")
+        }
+    }
+
     private fun buildContentView(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setPadding(dp(20), dp(20), dp(20), dp(20))
         }
-        ScrollView(this).addView(root)
+        val scroll = ScrollView(this).apply { addView(root) }
 
-        root.addView(title("Super Simple Daydream"))
-        val runtime = runCatching { NativeRuntime.version }.getOrElse { "native runtime unavailable" }
-        root.addView(caption("Runtime: $runtime"))
-        runtimeSummary = caption("Runtime settings: not applied")
-        root.addView(runtimeSummary)
+        root.addView(TextView(this).apply { text = "Super Simple Daydream"; textSize = 22f })
 
         root.addView(sectionTitle("Controllers"))
-        controllerStatus = caption("No Daydream controllers")
-        root.addView(controllerStatus)
+        controllerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(controllerList)
         root.addView(
-            button("Recenter controllers") {
-                startService(
-                    Intent(this, DaydreamInputService::class.java)
-                        .setAction(DaydreamInputService.ACTION_RECENTER),
-                )
+            CheckBox(this).apply {
+                text = "Recenter on start"
+                isChecked = settings.tracking.recenterOnStart
+                setOnCheckedChangeListener { _, checked ->
+                    settings = settings.copy(tracking = settings.tracking.copy(recenterOnStart = checked))
+                    persist()
+                }
             },
         )
+        root.addView(caption("Recenter and lock live in the VR dock."))
 
         root.addView(sectionTitle("Display"))
         addSlider(
@@ -136,27 +158,6 @@ class MainActivity : Activity() {
             },
         )
 
-        root.addView(sectionTitle("Tracking"))
-        lockButton = button("") {
-            settings = settings.copy(
-                tracking = settings.tracking.copy(lockState = nextLock(settings.tracking.lockState)),
-            )
-            persist()
-            renderLock()
-        }
-        renderLock()
-        root.addView(lockButton)
-        root.addView(
-            CheckBox(this).apply {
-                text = "Recenter on start"
-                isChecked = settings.tracking.recenterOnStart
-                setOnCheckedChangeListener { _, checked ->
-                    settings = settings.copy(tracking = settings.tracking.copy(recenterOnStart = checked))
-                    persist()
-                }
-            },
-        )
-
         root.addView(sectionTitle("VR apps"))
         val appsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun refreshApps() {
@@ -181,7 +182,7 @@ class MainActivity : Activity() {
         root.addView(button("Refresh app list") { refreshApps() })
         root.addView(appsContainer)
 
-        return root.parent as View
+        return scroll
     }
 
     private fun addRefreshRateSpinner(root: LinearLayout) {
@@ -254,39 +255,55 @@ class MainActivity : Activity() {
     }
 
     private fun renderControllers(controllers: List<DaydreamControllerManager.ControllerState>) {
-        controllerStatus.text = if (controllers.isEmpty()) {
-            "No Daydream controllers"
-        } else {
-            controllers.joinToString("\n") { controller ->
-                val battery = controller.batteryMillivolts?.let { " ${it} mV" } ?: ""
-                val status = if (controller.connected) "connected" else "pairing"
-                "${controller.hand.name.lowercase()} ${controller.address} $status$battery"
+        if (!::controllerList.isInitialized) return
+        controllerList.removeAllViews()
+
+        if (controllers.isEmpty()) {
+            controllerList.addView(caption("No Daydream controllers"))
+            return
+        }
+
+        controllers.forEach { controller ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
+            row.addView(
+                TextView(this).apply {
+                    val status = if (controller.connected) "connected" else "pairing"
+                    text = "${controller.hand.name.lowercase()} ${controller.address} $status"
+                    textSize = 14f
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                },
+            )
+            row.addView(
+                button("Disconnect") {
+                    startService(
+                        Intent(this, DaydreamInputService::class.java)
+                            .setAction(DaydreamInputService.ACTION_DISCONNECT)
+                            .putExtra(DaydreamInputService.EXTRA_ADDRESS, controller.address),
+                    )
+                },
+            )
+            controllerList.addView(row)
         }
     }
 
-    private fun renderLock() {
-        lockButton.text = "Lock: " + when (settings.tracking.lockState) {
-            LockState.UNLOCKED -> "unlocked"
-            LockState.POSITION -> "position locked"
-            LockState.POSITION_AND_ROTATION -> "position + rotation locked"
+    private fun hasBluetoothPermissions(): Boolean =
+        requiredBluetoothPermissions().all {
+            checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
         }
-    }
 
-    private fun nextLock(state: LockState): LockState = when (state) {
-        LockState.UNLOCKED -> LockState.POSITION
-        LockState.POSITION -> LockState.POSITION_AND_ROTATION
-        LockState.POSITION_AND_ROTATION -> LockState.UNLOCKED
-    }
+    private fun requiredBluetoothPermissions(): List<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
 
     private fun requestInputPermissions() {
         val needed = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(Manifest.permission.BLUETOOTH_SCAN)
-                add(Manifest.permission.BLUETOOTH_CONNECT)
-            } else {
-                add(Manifest.permission.ACCESS_FINE_LOCATION)
-            }
+            addAll(requiredBluetoothPermissions())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -295,6 +312,16 @@ class MainActivity : Activity() {
         if (needed.isNotEmpty()) {
             requestPermissions(needed.toTypedArray(), REQUEST_INPUT_PERMISSIONS)
         }
+    }
+
+    private fun startInputService() {
+        if (serviceStarted) return
+        serviceStarted = true
+        runCatching { startForegroundService(Intent(this, DaydreamInputService::class.java)) }
+            .onFailure {
+                serviceStarted = false
+                toast("Cannot start controller service: ${it.message}")
+            }
     }
 
     private fun persist() {
@@ -312,21 +339,13 @@ class MainActivity : Activity() {
             )
             NativeRuntime.setRequestedRefreshRate(settings.display.requestedRefreshRateHz ?: 0f)
             NativeRuntime.setLockState(settings.tracking.lockState.ordinal)
-            if (::runtimeSummary.isInitialized) {
-                runtimeSummary.text = "Runtime settings: ${NativeRuntime.settingsSummary}"
-            }
         }
-    }
-
-    private fun title(text: String) = TextView(this).apply {
-        this.text = text
-        textSize = 26f
     }
 
     private fun sectionTitle(text: String) = TextView(this).apply {
         this.text = text
-        textSize = 20f
-        setPadding(0, dp(24), 0, dp(8))
+        textSize = 18f
+        setPadding(0, dp(20), 0, dp(6))
     }
 
     private fun caption(text: String) = TextView(this).apply {

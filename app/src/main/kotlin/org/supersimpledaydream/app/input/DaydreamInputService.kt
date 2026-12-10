@@ -40,6 +40,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_RECENTER -> manager?.recenterAll()
+            ACTION_DISCONNECT -> intent.getStringExtra(EXTRA_ADDRESS)?.let { manager?.disconnect(it) }
         }
         return START_STICKY
     }
@@ -85,6 +86,8 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
 
     companion object {
         const val ACTION_RECENTER = "org.supersimpledaydream.app.action.RECENTER"
+        const val ACTION_DISCONNECT = "org.supersimpledaydream.app.action.DISCONNECT"
+        const val EXTRA_ADDRESS = "org.supersimpledaydream.app.extra.ADDRESS"
 
         private const val CHANNEL_ID = "daydream_input"
         private const val NOTIFICATION_ID = 1
