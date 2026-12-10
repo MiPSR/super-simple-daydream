@@ -1,5 +1,6 @@
 package org.supersimpledaydream.core.daydream
 
+import org.supersimpledaydream.core.math.Quat
 import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.sin

@@ -1,46 +1,9 @@
 package org.supersimpledaydream.core.daydream
 
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
+import org.supersimpledaydream.core.math.Quat
+import org.supersimpledaydream.core.math.Vec3
 
-data class Vec3(val x: Float, val y: Float, val z: Float) {
-    operator fun times(scale: Float) = Vec3(x * scale, y * scale, z * scale)
-
-    companion object {
-        val ZERO = Vec3(0f, 0f, 0f)
-    }
-}
-
-/**
- * Rotation quaternion, [x], [y], [z], [w].
- *
- * Identity is (0, 0, 0, 1). This is a rotation only: Daydream controllers have
- * no positional tracking.
- */
-data class Quat(val x: Float, val y: Float, val z: Float, val w: Float) {
-    val length: Float
-        get() = sqrt(x * x + y * y + z * z + w * w)
-
-    companion object {
-        val IDENTITY = Quat(0f, 0f, 0f, 1f)
-
-        /**
-         * Build a quaternion from a scaled rotation axis (rotation vector).
-         *
-         * [v] is a rotation vector in radians: its direction is the axis and its
-         * length is the rotation angle.
-         */
-        fun fromRotationVector(v: Vec3): Quat {
-            val angle = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
-            if (angle < 1e-8f) return IDENTITY
-            val half = angle / 2f
-            val scale = sin(half) / angle
-            return Quat(v.x * scale, v.y * scale, v.z * scale, cos(half))
-        }
-    }
-}
-
+/** Buttons reported by the controller. */
 data class DaydreamButtons(
     val volumeUp: Boolean = false,
     val volumeDown: Boolean = false,
