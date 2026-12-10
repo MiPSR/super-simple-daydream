@@ -51,6 +51,23 @@ We can reuse the tiny `RuntimeService.kt` (a null-binder metadata service) from
 Monado's `android_common` module under its BSL-1.0 license; the VR listener is
 optional on a normal phone.
 
+## What our app hosts today
+
+The app APK packages the runtime and the service-side Java classes:
+
+- `libopenxr_monado.so` (in-process or IPC client, depending on the build)
+- `libmonado-service.so` (out-of-process server)
+- `org.freedesktop.monado.ipc.IMonado` AIDL interface
+- `Client.java` (loaded into the OpenXR client app by the runtime)
+- `MonadoImpl.java` (binder server delegating to the native service)
+- `MonadoService.java` (foreground service hosting the runtime server)
+- `RuntimeService` (metadata-only service for loader/broker discovery)
+- Monado's Android JNI helpers under `org.freedesktop.monado.auxiliary`
+
+AGP must have `buildFeatures { aidl = true }`, and Kotlin cannot reference the
+AIDL-generated `IMonado` (Kotlin compiles before AIDL-generated Java), so the
+service class is Java.
+
 ## Native build
 
 Monado is built for Android with the NDK toolchain:

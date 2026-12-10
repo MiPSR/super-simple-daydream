@@ -15,6 +15,7 @@
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -62,6 +63,19 @@
                 android:value="1" />
             <intent-filter>
                 <action android:name="org.khronos.openxr.OpenXRRuntimeService" />
+            </intent-filter>
+        </service>
+
+        <!-- Out-of-process runtime server, bound by the OpenXR client through
+             the IMonado AIDL interface. -->
+        <service
+            android:name="org.freedesktop.monado.ipc.MonadoService"
+            android:exported="true"
+            android:foregroundServiceType="connectedDevice|mediaPlayback"
+            android:label="Super Simple Daydream runtime service">
+            <intent-filter>
+                <action android:name="org.freedesktop.monado.ipc.CONNECT" />
+                <action android:name="org.freedesktop.monado.ipc.SHUTDOWN" />
             </intent-filter>
         </service>
     </application>

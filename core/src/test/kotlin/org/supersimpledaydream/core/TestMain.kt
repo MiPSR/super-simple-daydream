@@ -9,6 +9,7 @@ import org.supersimpledaydream.core.input.runInputMapperTests
 import org.supersimpledaydream.core.input.runOpenXrPathsTests
 import org.supersimpledaydream.core.math.runQuatTests
 import org.supersimpledaydream.core.settings.runAppSettingsTests
+import org.supersimpledaydream.core.shell.runRunningAppStackTests
 import org.supersimpledaydream.core.tracking.runRecenterableTrackingTests
 
 fun main() {
@@ -22,6 +23,7 @@ fun main() {
     runQuatTests()
     runDisplaySettingsTests()
     runAppSettingsTests()
+    runRunningAppStackTests()
     runRecenterableTrackingTests()
     println("All core tests passed")
 }

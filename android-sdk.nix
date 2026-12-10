@@ -42,24 +42,26 @@ pkgs.mkShell {
   shellHook = ''
     export EIGEN3_DIR="${pkgs.eigen}/share/eigen3/cmake"
     # The Nix store is read-only and Gradle/AGP wants to install SDK
-    # components into it. Build a writable overlay: everything is symlinked
-    # except platforms/ and build-tools/, which stay real writable directories.
+    # components into it. Build a writable overlay once: everything is
+    # symlinked except platforms/ and build-tools/, which stay real writable
+    # directories. Never delete it while another shell may be using it.
     overlay="$PWD/.android-sdk"
-    rm -rf "$overlay"
-    mkdir -p "$overlay/platforms" "$overlay/build-tools"
-    for entry in ${sdk}/*; do
-      name="$(basename "$entry")"
-      case "$name" in
-        platforms|build-tools) continue ;;
-      esac
-      ln -s "$entry" "$overlay/$name"
-    done
-    ln -s ${sdk}/platforms/* "$overlay/platforms/" 2>/dev/null || true
-    ln -s ${sdk}/build-tools/* "$overlay/build-tools/" 2>/dev/null || true
+    if [ ! -d "$overlay" ]; then
+      mkdir -p "$overlay/platforms" "$overlay/build-tools"
+      for entry in ${sdk}/*; do
+        name="$(basename "$entry")"
+        case "$name" in
+          platforms|build-tools) continue ;;
+        esac
+        ln -s "$entry" "$overlay/$name"
+      done
+      ln -s ${sdk}/platforms/* "$overlay/platforms/" 2>/dev/null || true
+      ln -s ${sdk}/build-tools/* "$overlay/build-tools/" 2>/dev/null || true
+    fi
 
     mkdir -p "$overlay/ndk"
-    ln -s ${ndk}/libexec/android-sdk/ndk-bundle "$overlay/ndk/${ndkVersion}"
-    ln -s ${ndk}/libexec/android-sdk/ndk-bundle "$overlay/ndk-bundle"
+    [ -e "$overlay/ndk/${ndkVersion}" ] || ln -s ${ndk}/libexec/android-sdk/ndk-bundle "$overlay/ndk/${ndkVersion}"
+    [ -e "$overlay/ndk-bundle" ] || ln -s ${ndk}/libexec/android-sdk/ndk-bundle "$overlay/ndk-bundle"
 
     export ANDROID_HOME="$overlay"
     export ANDROID_SDK_ROOT="$overlay"
