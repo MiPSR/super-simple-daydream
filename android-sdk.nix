@@ -40,6 +40,7 @@ pkgs.mkShell {
   GRADLE_USER_HOME = "./.gradle";
 
   shellHook = ''
+    export EIGEN3_DIR="${pkgs.eigen}/share/eigen3/cmake"
     # The Nix store is read-only and Gradle/AGP wants to install SDK
     # components into it. Build a writable overlay: everything is symlinked
     # except platforms/ and build-tools/, which stay real writable directories.
