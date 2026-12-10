@@ -8,13 +8,20 @@
 }:
 
 let
-  # The NDK is only needed once the native runtime module lands; add
-  # `includeNDK = true` (and ANDROID_NDK_ROOT) at that point.
   android = pkgs.androidenv.composeAndroidPackages {
     includeNDK = false;
     includeEmulator = false;
   };
   sdk = "${android.androidsdk}/libexec/android-sdk";
+
+  # `ndk-bundle` itself stack-overflows in this nixpkgs snapshot, the list works.
+  ndk = builtins.head (
+    pkgs.androidenv.composeAndroidPackages {
+      includeNDK = true;
+      includeEmulator = false;
+    }
+  ).ndk-bundles;
+  ndkVersion = "30.0.16248370";
 in
 pkgs.mkShell {
   packages = with pkgs; [
@@ -45,8 +52,22 @@ pkgs.mkShell {
     ln -s ${sdk}/platforms/* "$overlay/platforms/" 2>/dev/null || true
     ln -s ${sdk}/build-tools/* "$overlay/build-tools/" 2>/dev/null || true
 
+    mkdir -p "$overlay/ndk"
+    ln -s ${ndk}/libexec/android-sdk/ndk-bundle "$overlay/ndk/${ndkVersion}"
+    ln -s ${ndk}/libexec/android-sdk/ndk-bundle "$overlay/ndk-bundle"
+
     export ANDROID_HOME="$overlay"
     export ANDROID_SDK_ROOT="$overlay"
+    export ANDROID_NDK_ROOT="$overlay/ndk/${ndkVersion}"
+    export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
+
+    # AGP otherwise tries to install its pinned CMake into the SDK.
+    cat > local.properties <<EOF
+sdk.dir=$ANDROID_HOME
+cmake.dir=$(dirname "$(dirname "$(command -v cmake)")")
+EOF
+
     echo "Android SDK overlay: $ANDROID_HOME"
+    echo "Android NDK: $ANDROID_NDK_ROOT"
   '';
 }

@@ -8,13 +8,16 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.TextView
 import org.supersimpledaydream.app.input.DaydreamInputService
+import org.supersimpledaydream.app.runtime.NativeRuntime
 
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val runtimeVersion = runCatching { NativeRuntime.version }
+            .getOrElse { "native runtime unavailable" }
         setContentView(
             TextView(this).apply {
-                text = "Super Simple Daydream\n\nDaydream controller service starting..."
+                text = "Super Simple Daydream\n\nRuntime: $runtimeVersion\nDaydream controller service starting..."
                 textSize = 20f
             },
         )
