@@ -31,6 +31,10 @@ pkgs.mkShell {
     ninja
     git
     android-tools
+    eigen
+    glslang
+    pkg-config
+    python3
   ];
 
   GRADLE_USER_HOME = "./.gradle";

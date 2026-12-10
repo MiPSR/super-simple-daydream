@@ -1,0 +1,12 @@
+diff --git a/src/xrt/auxiliary/android/org.freedesktop.monado.auxiliary.hpp b/src/xrt/auxiliary/android/org.freedesktop.monado.auxiliary.hpp
+index 03b7b64..c8736e8 100644
+--- a/src/xrt/auxiliary/android/org.freedesktop.monado.auxiliary.hpp
++++ b/src/xrt/auxiliary/android/org.freedesktop.monado.auxiliary.hpp
+@@ -9,6 +9,7 @@
+  */
+ 
+ #pragma once
++#include <vector>
+ 
+ #include "wrap/ObjectWrapperBase.h"
+ 
