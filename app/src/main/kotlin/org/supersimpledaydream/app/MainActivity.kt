@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var settings: AppSettings
     private lateinit var controllerStatus: TextView
     private lateinit var lockButton: Button
+    private lateinit var runtimeSummary: TextView
 
     private val controllerListener: (List<DaydreamControllerManager.ControllerState>) -> Unit = {
         runOnUiThread { renderControllers(it) }
@@ -44,6 +45,7 @@ class MainActivity : Activity() {
         settings = repository.load()
 
         setContentView(buildContentView())
+        applyToRuntime()
         requestInputPermissions()
         startForegroundService(Intent(this, DaydreamInputService::class.java))
     }
@@ -68,6 +70,8 @@ class MainActivity : Activity() {
         root.addView(title("Super Simple Daydream"))
         val runtime = runCatching { NativeRuntime.version }.getOrElse { "native runtime unavailable" }
         root.addView(caption("Runtime: $runtime"))
+        runtimeSummary = caption("Runtime settings: not applied")
+        root.addView(runtimeSummary)
 
         root.addView(sectionTitle("Controllers"))
         controllerStatus = caption("No Daydream controllers")
@@ -293,7 +297,26 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun persist() = repository.save(settings)
+    private fun persist() {
+        repository.save(settings)
+        applyToRuntime()
+    }
+
+    private fun applyToRuntime() {
+        runCatching {
+            NativeRuntime.applyDisplaySettings(
+                horizontalUsage = settings.display.horizontalUsage,
+                verticalUsage = settings.display.verticalUsage,
+                ipdMeters = settings.display.ipdMeters,
+                foveationEnabled = settings.display.foveationEnabled,
+            )
+            NativeRuntime.setRequestedRefreshRate(settings.display.requestedRefreshRateHz ?: 0f)
+            NativeRuntime.setLockState(settings.tracking.lockState.ordinal)
+            if (::runtimeSummary.isInitialized) {
+                runtimeSummary.text = "Runtime settings: ${NativeRuntime.settingsSummary}"
+            }
+        }
+    }
 
     private fun title(text: String) = TextView(this).apply {
         this.text = text
