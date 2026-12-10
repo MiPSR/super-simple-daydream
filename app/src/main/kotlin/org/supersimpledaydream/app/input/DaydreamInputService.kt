@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
 import org.supersimpledaydream.app.input.DaydreamControllerManager.ControllerState
+import org.supersimpledaydream.app.settings.SettingsRepository
 
 /**
  * Keeps the Daydream BLE connections alive while other apps (WiVRn, games)
@@ -29,6 +30,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
 
         if (hasBluetoothPermissions()) {
             manager = DaydreamControllerManager(this, this).also { it.start() }
+            NativeDaydream.setIpd(SettingsRepository(this).load().display.ipdMeters)
         } else {
             notificationManager.notify(
                 NOTIFICATION_ID,

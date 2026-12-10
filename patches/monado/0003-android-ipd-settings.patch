@@ -1,0 +1,95 @@
+diff --git a/src/xrt/auxiliary/os/ssd_settings.c b/src/xrt/auxiliary/os/ssd_settings.c
+new file mode 100644
+index 0000000..6655fd7
+--- /dev/null
++++ b/src/xrt/auxiliary/os/ssd_settings.c
+@@ -0,0 +1,38 @@
++// Copyright 2026, Super Simple Daydream contributors.
++// SPDX-License-Identifier: BSL-1.0
++/*!
++ * @file
++ * @brief Runtime settings pushed from the Super Simple Daydream app.
++ *
++ * These live in libmonado-service.so, which the runtime service and the app's
++ * input service share inside one Android process.
++ */
++
++#include "ssd_settings.h"
++
++#ifdef __ANDROID__
++#include <jni.h>
++#endif
++
++static float g_ipd_meters = 0.064f;
++
++float
++ssd_get_ipd_meters(void)
++{
++	return g_ipd_meters;
++}
++
++#ifdef __ANDROID__
++JNIEXPORT void JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetRuntimeIpd( //
++    JNIEnv *env,                                                          //
++    jobject thiz,                                                         //
++    jfloat ipd_meters)                                                    //
++{
++	(void)env;
++	(void)thiz;
++	if (ipd_meters >= 0.03f && ipd_meters <= 0.09f) {
++		g_ipd_meters = ipd_meters;
++	}
++}
++#endif
+diff --git a/src/xrt/auxiliary/os/ssd_settings.h b/src/xrt/auxiliary/os/ssd_settings.h
+new file mode 100644
+index 0000000..db07ce0
+--- /dev/null
++++ b/src/xrt/auxiliary/os/ssd_settings.h
+@@ -0,0 +1,22 @@
++// Copyright 2026, Super Simple Daydream contributors.
++// SPDX-License-Identifier: BSL-1.0
++/*!
++ * @file
++ * @brief Runtime settings pushed from the Super Simple Daydream app.
++ */
++
++#pragma once
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*!
++ * IPD in meters, from the app's display settings.
++ */
++float
++ssd_get_ipd_meters(void);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/src/xrt/drivers/android/android_sensors.c b/src/xrt/drivers/android/android_sensors.c
+index 136f26f..39f7570 100644
+--- a/src/xrt/drivers/android/android_sensors.c
++++ b/src/xrt/drivers/android/android_sensors.c
+@@ -27,6 +27,8 @@
+ #include "android/android_content.h"
+ #include "android/android_custom_surface.h"
+ 
++#include "os/ssd_settings.h"
++
+ #include <xrt/xrt_config_android.h>
+ 
+ // Workaround to avoid the inclusion of "android_native_app_glue.h.
+@@ -420,6 +422,9 @@ android_device_create(void)
+ 		args = cardboard_v1_distortion_args;
+ 	}
+ 
++	// The app's IPD setting overrides the viewer's nominal lens spacing.
++	args.inter_lens_distance_meters = ssd_get_ipd_meters();
++
+ 	u_distortion_cardboard_calculate(&args, d->base.hmd, &d->cardboard);
+ 
+ 	// Distortion information.

@@ -24,6 +24,7 @@ import kotlin.math.roundToInt
 import org.supersimpledaydream.app.input.ControllerStatusRegistry
 import org.supersimpledaydream.app.input.DaydreamControllerManager
 import org.supersimpledaydream.app.input.DaydreamInputService
+import org.supersimpledaydream.app.input.NativeDaydream
 import org.supersimpledaydream.app.launcher.VrAppCatalog
 import org.supersimpledaydream.app.runtime.NativeRuntime
 import org.supersimpledaydream.app.settings.SettingsRepository
@@ -365,6 +366,7 @@ class MainActivity : Activity() {
             )
             NativeRuntime.setRequestedRefreshRate(settings.display.requestedRefreshRateHz ?: 0f)
             NativeRuntime.setLockState(settings.tracking.lockState.ordinal)
+            NativeDaydream.setIpd(settings.display.ipdMeters)
         }
     }
 

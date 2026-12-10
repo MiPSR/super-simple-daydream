@@ -1,0 +1,10 @@
+diff --git a/src/xrt/auxiliary/os/CMakeLists.txt b/src/xrt/auxiliary/os/CMakeLists.txt
+--- a/src/xrt/auxiliary/os/CMakeLists.txt
++++ b/src/xrt/auxiliary/os/CMakeLists.txt
+@@ -16,4 +16,6 @@
+ 	os_hid_hidraw.c
+ 	os_threading.h
+ 	os_time.cpp
++	ssd_settings.c
++	ssd_settings.h
+ 	)
