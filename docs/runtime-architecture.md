@@ -26,6 +26,17 @@ Monado's Gradle project has two flavors:
 
 For our app the out-of-process model is the one that allows a shell and a
 client app to coexist while the runtime keeps running in the background.
+The in-process build is the fastest way to validate that a client (WiVRn)
+starts at all, so bring-up uses it first.
+
+## Daydream controller: our BLE host stays
+
+- Monado's Daydream controller driver is **not built by default**
+  (`DRIVER_DAYDREAM: OFF`).
+- On Android, Monado's Bluetooth layer compiles to stubs
+  (`os_ble_stubs.c`): there is no native BLE backend.
+- Therefore the Daydream controllers are read by our Kotlin BLE service and
+  fed into the runtime, not by Monado's BLE driver.
 
 ## What our app has to do
 

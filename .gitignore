@@ -9,6 +9,7 @@ local.properties
 
 # Android
 app/build/
+app/src/main/jniLibs/
 .cxx/
 *.apk
 *.aab

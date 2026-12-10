@@ -47,5 +47,22 @@
             android:name=".input.DaydreamInputService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Makes this APK discoverable as an OpenXR runtime by the loader
+             and the Khronos Runtime Broker. -->
+        <service
+            android:name=".runtime.RuntimeService"
+            android:exported="true"
+            android:label="Super Simple Daydream runtime">
+            <meta-data
+                android:name="org.khronos.openxr.OpenXRRuntime.SoFilename"
+                android:value="libopenxr_monado.so" />
+            <meta-data
+                android:name="org.khronos.openxr.OpenXRRuntime.MajorVersion"
+                android:value="1" />
+            <intent-filter>
+                <action android:name="org.khronos.openxr.OpenXRRuntimeService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
