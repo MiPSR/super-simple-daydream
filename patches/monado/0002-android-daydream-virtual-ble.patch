@@ -1,0 +1,170 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 41e822a..b3ea338 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -324,7 +324,7 @@ option_with_deps(XRT_HAVE_OPENVR "Enable OpenVR support" DEPENDS OPENVR_FOUND)
+ option_with_deps(XRT_BUILD_DRIVER_ANDROID "Enable Android sensors driver" DEPENDS ANDROID)
+ option_with_deps(XRT_BUILD_DRIVER_ARDUINO "Enable Arduino input device with BLE" DEPENDS XRT_HAVE_DBUS)
+ option_with_deps(XRT_BUILD_DRIVER_BLUBUR_S1 "Enable 3Glasses Blubur S1 device driver" DEPENDS XRT_HAVE_INTERNAL_HID)
+-option_with_deps(XRT_BUILD_DRIVER_DAYDREAM "Enable the Google Daydream View controller driver (BLE)" DEPENDS XRT_HAVE_DBUS)
++option_with_deps(XRT_BUILD_DRIVER_DAYDREAM "Enable the Google Daydream View controller driver (BLE)" DEPENDS "XRT_HAVE_DBUS OR ANDROID")
+ option_with_deps(XRT_BUILD_DRIVER_DEPTHAI "DepthAI" DEPENDS depthai_FOUND)
+ option_with_deps(XRT_BUILD_DRIVER_EUROC "Enable EuRoC dataset driver for SLAM evaluation" DEPENDS XRT_HAVE_OPENCV "NOT MSVC")
+ option_with_deps(XRT_BUILD_DRIVER_HANDTRACKING "Enable Camera Hand Tracking driver" DEPENDS XRT_MODULE_MERCURY_HANDTRACKING)
+diff --git a/src/xrt/auxiliary/os/CMakeLists.txt b/src/xrt/auxiliary/os/CMakeLists.txt
+index 163b623..6fe062b 100644
+--- a/src/xrt/auxiliary/os/CMakeLists.txt
++++ b/src/xrt/auxiliary/os/CMakeLists.txt
+@@ -35,6 +35,9 @@ if(XRT_HAVE_DBUS)
+ 	target_sources(aux_os_ble PRIVATE os_ble_dbus.c)
+ 	target_link_libraries(aux_os_ble PRIVATE ${DBUS_LIBRARIES})
+ 	target_include_directories(aux_os_ble SYSTEM PRIVATE ${DBUS_INCLUDE_DIRS})
++elseif(ANDROID)
++	# Fed by the Super Simple Daydream app through JNI.
++	target_sources(aux_os_ble PRIVATE os_ble_virtual_android.c)
+ else()
+ 	target_sources(aux_os_ble PRIVATE os_ble_stubs.c)
+ endif()
+diff --git a/src/xrt/auxiliary/os/os_ble_virtual_android.c b/src/xrt/auxiliary/os/os_ble_virtual_android.c
+new file mode 100644
+index 0000000..1f8d78e
+--- /dev/null
++++ b/src/xrt/auxiliary/os/os_ble_virtual_android.c
+@@ -0,0 +1,137 @@
++// Copyright 2026, Super Simple Daydream contributors.
++// SPDX-License-Identifier: BSL-1.0
++/*!
++ * @file
++ * @brief Virtual BLE backend for Android, fed by the app's Daydream host.
++ *
++ * Monado has no native BLE backend on Android. The Super Simple Daydream app
++ * connects to the Daydream controllers itself and pushes the raw 20-byte pose
++ * packets here through JNI.
++ */
++
++#include "os_ble.h"
++
++#include <jni.h>
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++#include <time.h>
++#include <errno.h>
++
++#define SSD_PACKET_SIZE 20
++#define SSD_QUEUE_LENGTH 64
++
++static uint8_t g_queue[SSD_QUEUE_LENGTH][SSD_PACKET_SIZE];
++static int g_head = 0;
++static int g_count = 0;
++static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
++
++static void
++ssd_push(const uint8_t *data)
++{
++	pthread_mutex_lock(&g_lock);
++	if (g_count < SSD_QUEUE_LENGTH) {
++		memcpy(g_queue[(g_head + g_count) % SSD_QUEUE_LENGTH], data, SSD_PACKET_SIZE);
++		g_count++;
++	} else {
++		// Drop the oldest packet when the consumer falls behind.
++		memcpy(g_queue[g_head], data, SSD_PACKET_SIZE);
++		g_head = (g_head + 1) % SSD_QUEUE_LENGTH;
++	}
++	pthread_cond_signal(&g_cond);
++	pthread_mutex_unlock(&g_lock);
++}
++
++static int
++ssd_read(struct os_ble_device *ble_dev, uint8_t *data, size_t size, int milliseconds)
++{
++	(void)ble_dev;
++	if (size < SSD_PACKET_SIZE) {
++		return 0;
++	}
++
++	struct timespec deadline;
++	clock_gettime(CLOCK_REALTIME, &deadline);
++	deadline.tv_sec += milliseconds / 1000;
++	deadline.tv_nsec += (long)(milliseconds % 1000) * 1000000L;
++	if (deadline.tv_nsec >= 1000000000L) {
++		deadline.tv_sec++;
++		deadline.tv_nsec -= 1000000000L;
++	}
++
++	pthread_mutex_lock(&g_lock);
++	while (g_count == 0) {
++		if (milliseconds < 0) {
++			pthread_cond_wait(&g_cond, &g_lock);
++		} else {
++			int r = pthread_cond_timedwait(&g_cond, &g_lock, &deadline);
++			if (r == ETIMEDOUT) {
++				pthread_mutex_unlock(&g_lock);
++				return 0;
++			}
++		}
++	}
++	memcpy(data, g_queue[g_head], SSD_PACKET_SIZE);
++	g_head = (g_head + 1) % SSD_QUEUE_LENGTH;
++	g_count--;
++	pthread_mutex_unlock(&g_lock);
++
++	return SSD_PACKET_SIZE;
++}
++
++static void
++ssd_destroy(struct os_ble_device *ble_dev)
++{
++	(void)ble_dev;
++}
++
++static struct os_ble_device g_device = {
++    .read = ssd_read,
++    .destroy = ssd_destroy,
++};
++
++int
++os_ble_notify_open(const char *dev_uuid, const char *char_uuid, struct os_ble_device **out_ble)
++{
++	if (dev_uuid == NULL || char_uuid == NULL || out_ble == NULL) {
++		return -1;
++	}
++	// Daydream service and pose notification characteristic.
++	if (strcmp(dev_uuid, "0000fe55-0000-1000-8000-00805f9b34fb") != 0) {
++		return 0;
++	}
++	if (strcmp(char_uuid, "00000001-1000-1000-8000-00805f9b34fb") != 0) {
++		return 0;
++	}
++	*out_ble = &g_device;
++	return 1;
++}
++
++int
++os_ble_broadcast_write_value(const char *service_uuid, const char *char_uuid, uint8_t value)
++{
++	(void)service_uuid;
++	(void)char_uuid;
++	(void)value;
++	return 0;
++}
++
++JNIEXPORT void JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativePushPacket( //
++    JNIEnv *env,                                                       //
++    jobject thiz,                                                      //
++    jbyteArray packet)                                                 //
++{
++	(void)thiz;
++	if (packet == NULL) {
++		return;
++	}
++	if ((*env)->GetArrayLength(env, packet) < SSD_PACKET_SIZE) {
++		return;
++	}
++	uint8_t buffer[SSD_PACKET_SIZE];
++	(*env)->GetByteArrayRegion(env, packet, 0, SSD_PACKET_SIZE, (jbyte *)buffer);
++	ssd_push(buffer);
++}

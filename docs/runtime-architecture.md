@@ -38,6 +38,13 @@ starts at all, so bring-up uses it first.
 - Therefore the Daydream controllers are read by our Kotlin BLE service and
   fed into the runtime, not by Monado's BLE driver.
 
+The bridge: on Android, `aux_os_ble` is built from
+`os_ble_virtual_android.c` (a tracked Monado patch). It implements the
+`os_ble` API as a packet queue. Our BLE host pushes the raw 20-byte packets
+through the JNI function `NativeDaydream.nativePushPacket`, and Monado's
+existing Daydream driver turns them into a `khr/simple_controller` device
+(select, menu, aim, grip).
+
 ## What our app has to do
 
 1. Package `libopenxr_monado.so` (and `monado-service` for out-of-process).

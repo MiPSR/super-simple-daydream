@@ -85,10 +85,12 @@ class DaydreamControllerConnection(
 
     private fun handleValue(uuid: UUID, value: ByteArray) {
         when (uuid) {
-            DaydreamUuids.DATA_NOTIFICATION ->
+            DaydreamUuids.DATA_NOTIFICATION -> {
+                NativeDaydream.push(value)
                 runCatching { DaydreamPacket.parse(value) }
                     .onSuccess(listener::onPacket)
                     .onFailure { Log.w(TAG, "Malformed Daydream packet", it) }
+            }
 
             DaydreamUuids.BATTERY_MILLIVOLTS ->
                 parseBatteryMillivolts(value)?.let(listener::onBatteryMillivolts)

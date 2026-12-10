@@ -39,6 +39,7 @@ cmake -GNinja -B "$SSD_BUILD_DIR" -S . \
     -DCMAKE_BUILD_TYPE=Release \
     -DXRT_FEATURE_SERVICE="$SSD_SERVICE" \
     -DXRT_ANDROID_PACKAGE=org.supersimpledaydream.app \
+    -DXRT_BUILD_DRIVER_DAYDREAM=ON \
     -DEigen3_DIR="$EIGEN3_DIR" \
     -DVulkan_INCLUDE_DIR="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
     -DEGL_INCLUDE_DIR="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
