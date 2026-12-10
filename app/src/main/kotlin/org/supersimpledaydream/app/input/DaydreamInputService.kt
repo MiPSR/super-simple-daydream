@@ -37,7 +37,12 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_RECENTER -> manager?.recenterAll()
+        }
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         manager?.stop()
@@ -48,6 +53,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onControllersChanged(controllers: List<ControllerState>) {
+        ControllerStatusRegistry.update(controllers)
         val text = if (controllers.isEmpty()) {
             "Searching for Daydream controllers"
         } else {
@@ -78,6 +84,8 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
             .build()
 
     companion object {
+        const val ACTION_RECENTER = "org.supersimpledaydream.app.action.RECENTER"
+
         private const val CHANNEL_ID = "daydream_input"
         private const val NOTIFICATION_ID = 1
     }

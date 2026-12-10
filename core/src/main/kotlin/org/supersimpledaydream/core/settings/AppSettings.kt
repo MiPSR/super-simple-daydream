@@ -1,0 +1,99 @@
+package org.supersimpledaydream.core.settings
+
+import org.supersimpledaydream.core.input.DeviceSlot
+import org.supersimpledaydream.core.tracking.LockState
+
+data class DisplayPreferences(
+    val horizontalUsage: Float = 1f,
+    val verticalUsage: Float = 1f,
+    val ipdMeters: Float = 0.064f,
+    /** null means "use the display's current rate". */
+    val requestedRefreshRateHz: Float? = null,
+    val foveationEnabled: Boolean = true,
+)
+
+data class TrackingPreferences(
+    val lockState: LockState = LockState.UNLOCKED,
+    val recenterOnStart: Boolean = true,
+)
+
+/**
+ * Everything the app persists. Stored as a flat string map so the same codec
+ * works with SharedPreferences, files or tests.
+ */
+data class AppSettings(
+    val display: DisplayPreferences = DisplayPreferences(),
+    val tracking: TrackingPreferences = TrackingPreferences(),
+    val mappings: Map<DeviceSlot, String> = DEFAULT_MAPPINGS,
+    /** Bluetooth address to hand assignment. */
+    val hands: Map<String, DeviceSlot> = emptyMap(),
+) {
+    fun toMap(): Map<String, String> = buildMap {
+        put(KEY_HORIZONTAL_USAGE, display.horizontalUsage.toString())
+        put(KEY_VERTICAL_USAGE, display.verticalUsage.toString())
+        put(KEY_IPD, display.ipdMeters.toString())
+        display.requestedRefreshRateHz?.let { put(KEY_REFRESH_RATE, it.toString()) }
+        put(KEY_FOVEATION, display.foveationEnabled.toString())
+        put(KEY_LOCK_STATE, tracking.lockState.name)
+        put(KEY_RECENTER_ON_START, tracking.recenterOnStart.toString())
+        mappings.forEach { (slot, name) -> put("$KEY_MAPPING_PREFIX${slot.name}", name) }
+        hands.forEach { (address, slot) -> put("$KEY_HAND_PREFIX$address", slot.name) }
+    }
+
+    companion object {
+        val DEFAULT_MAPPINGS = mapOf(
+            DeviceSlot.LEFT to "dualDaydream",
+            DeviceSlot.RIGHT to "dualDaydream",
+            DeviceSlot.GAMEPAD to "xbox",
+        )
+
+        const val KEY_HORIZONTAL_USAGE = "display.horizontalUsage"
+        const val KEY_VERTICAL_USAGE = "display.verticalUsage"
+        const val KEY_IPD = "display.ipdMeters"
+        const val KEY_REFRESH_RATE = "display.refreshRateHz"
+        const val KEY_FOVEATION = "display.foveationEnabled"
+        const val KEY_LOCK_STATE = "tracking.lockState"
+        const val KEY_RECENTER_ON_START = "tracking.recenterOnStart"
+        const val KEY_MAPPING_PREFIX = "mapping."
+        const val KEY_HAND_PREFIX = "hand."
+
+        fun fromMap(values: Map<String, String>): AppSettings {
+            val mappings = DEFAULT_MAPPINGS.toMutableMap()
+            DeviceSlot.entries.forEach { slot ->
+                values["$KEY_MAPPING_PREFIX${slot.name}"]?.let { mappings[slot] = it }
+            }
+
+            val hands = buildMap {
+                values.forEach { (key, value) ->
+                    if (!key.startsWith(KEY_HAND_PREFIX)) return@forEach
+                    val slot = DeviceSlot.entries.firstOrNull { it.name == value } ?: return@forEach
+                    put(key.removePrefix(KEY_HAND_PREFIX), slot)
+                }
+            }
+
+            return AppSettings(
+                display = DisplayPreferences(
+                    horizontalUsage = values.float(KEY_HORIZONTAL_USAGE, 1f).coerceIn(0.1f, 1f),
+                    verticalUsage = values.float(KEY_VERTICAL_USAGE, 1f).coerceIn(0.1f, 1f),
+                    ipdMeters = values.float(KEY_IPD, 0.064f).coerceIn(0f, 0.1f),
+                    requestedRefreshRateHz = values[KEY_REFRESH_RATE]?.toFloatOrNull()
+                        ?.takeIf { it > 0f },
+                    foveationEnabled = values.bool(KEY_FOVEATION, true),
+                ),
+                tracking = TrackingPreferences(
+                    lockState = LockState.entries.firstOrNull { it.name == values[KEY_LOCK_STATE] }
+                        ?: LockState.UNLOCKED,
+                    recenterOnStart = values.bool(KEY_RECENTER_ON_START, true),
+                ),
+                mappings = mappings,
+                hands = hands,
+            )
+        }
+
+        private fun Map<String, String>.float(key: String, default: Float): Float =
+            this[key]?.toFloatOrNull() ?: default
+
+        private fun Map<String, String>.bool(key: String, default: Boolean): Boolean =
+            this[key]?.toBooleanStrictOrNull() ?: default
+    }
+}

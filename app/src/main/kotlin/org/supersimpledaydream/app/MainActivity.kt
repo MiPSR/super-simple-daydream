@@ -6,23 +6,273 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.TypedValue
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
+import kotlin.math.roundToInt
+import org.supersimpledaydream.app.input.ControllerStatusRegistry
+import org.supersimpledaydream.app.input.DaydreamControllerManager
 import org.supersimpledaydream.app.input.DaydreamInputService
+import org.supersimpledaydream.app.launcher.VrAppCatalog
 import org.supersimpledaydream.app.runtime.NativeRuntime
+import org.supersimpledaydream.app.settings.SettingsRepository
+import org.supersimpledaydream.core.settings.AppSettings
+import org.supersimpledaydream.core.tracking.LockState
 
 class MainActivity : Activity() {
+    private lateinit var repository: SettingsRepository
+    private lateinit var settings: AppSettings
+    private lateinit var controllerStatus: TextView
+    private lateinit var lockButton: Button
+
+    private val controllerListener: (List<DaydreamControllerManager.ControllerState>) -> Unit = {
+        runOnUiThread { renderControllers(it) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val runtimeVersion = runCatching { NativeRuntime.version }
-            .getOrElse { "native runtime unavailable" }
-        setContentView(
-            TextView(this).apply {
-                text = "Super Simple Daydream\n\nRuntime: $runtimeVersion\nDaydream controller service starting..."
-                textSize = 20f
-            },
-        )
+        repository = SettingsRepository(this)
+        settings = repository.load()
+
+        setContentView(buildContentView())
         requestInputPermissions()
         startForegroundService(Intent(this, DaydreamInputService::class.java))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ControllerStatusRegistry.addListener(controllerListener)
+    }
+
+    override fun onPause() {
+        ControllerStatusRegistry.removeListener(controllerListener)
+        super.onPause()
+    }
+
+    private fun buildContentView(): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        ScrollView(this).addView(root)
+
+        root.addView(title("Super Simple Daydream"))
+        val runtime = runCatching { NativeRuntime.version }.getOrElse { "native runtime unavailable" }
+        root.addView(caption("Runtime: $runtime"))
+
+        root.addView(sectionTitle("Controllers"))
+        controllerStatus = caption("No Daydream controllers")
+        root.addView(controllerStatus)
+        root.addView(
+            button("Recenter controllers") {
+                startService(
+                    Intent(this, DaydreamInputService::class.java)
+                        .setAction(DaydreamInputService.ACTION_RECENTER),
+                )
+            },
+        )
+
+        root.addView(sectionTitle("Display"))
+        addSlider(
+            root = root,
+            title = "Horizontal panel usage",
+            initial = settings.display.horizontalUsage,
+            min = 0.1f,
+            max = 1f,
+            onChange = { value ->
+                settings = settings.copy(display = settings.display.copy(horizontalUsage = value))
+                persist()
+            },
+            format = { value -> "${(value * 100).roundToInt()}%" },
+        )
+        addSlider(
+            root = root,
+            title = "Vertical panel usage",
+            initial = settings.display.verticalUsage,
+            min = 0.1f,
+            max = 1f,
+            onChange = { value ->
+                settings = settings.copy(display = settings.display.copy(verticalUsage = value))
+                persist()
+            },
+            format = { value -> "${(value * 100).roundToInt()}%" },
+        )
+        addSlider(
+            root = root,
+            title = "IPD",
+            initial = settings.display.ipdMeters,
+            min = 0.05f,
+            max = 0.08f,
+            onChange = { value ->
+                settings = settings.copy(display = settings.display.copy(ipdMeters = value))
+                persist()
+            },
+            format = { value -> "${(value * 1000).roundToInt()} mm" },
+        )
+
+        addRefreshRateSpinner(root)
+
+        root.addView(
+            CheckBox(this).apply {
+                text = "Fixed foveation (when the phone supports it)"
+                isChecked = settings.display.foveationEnabled
+                setOnCheckedChangeListener { _, checked ->
+                    settings = settings.copy(display = settings.display.copy(foveationEnabled = checked))
+                    persist()
+                }
+            },
+        )
+
+        root.addView(sectionTitle("Tracking"))
+        lockButton = button("") {
+            settings = settings.copy(
+                tracking = settings.tracking.copy(lockState = nextLock(settings.tracking.lockState)),
+            )
+            persist()
+            renderLock()
+        }
+        renderLock()
+        root.addView(lockButton)
+        root.addView(
+            CheckBox(this).apply {
+                text = "Recenter on start"
+                isChecked = settings.tracking.recenterOnStart
+                setOnCheckedChangeListener { _, checked ->
+                    settings = settings.copy(tracking = settings.tracking.copy(recenterOnStart = checked))
+                    persist()
+                }
+            },
+        )
+
+        root.addView(sectionTitle("VR apps"))
+        val appsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun refreshApps() {
+            appsContainer.removeAllViews()
+            val apps = runCatching { VrAppCatalog(this).list() }.getOrElse { emptyList() }
+            if (apps.isEmpty()) {
+                appsContainer.addView(caption("No OpenXR apps found"))
+            }
+            apps.forEach { app ->
+                appsContainer.addView(
+                    button(app.label) {
+                        try {
+                            startActivity(app.launchIntent)
+                        } catch (e: Exception) {
+                            toast("Cannot launch ${app.packageName}: ${e.message}")
+                        }
+                    },
+                )
+            }
+        }
+        refreshApps()
+        root.addView(button("Refresh app list") { refreshApps() })
+        root.addView(appsContainer)
+
+        return root.parent as View
+    }
+
+    private fun addRefreshRateSpinner(root: LinearLayout) {
+        @Suppress("DEPRECATION")
+        val display = windowManager.defaultDisplay
+        val rates = display.supportedModes.map { it.refreshRate }.distinct().sorted()
+        val current = display.refreshRate
+
+        val entries = buildList {
+            add("Auto (current ${current.roundToInt()} Hz)")
+            rates.forEach { add("${it.roundToInt()} Hz") }
+        }
+        val selected = settings.display.requestedRefreshRateHz
+            ?.let { requested -> rates.indexOfFirst { it == requested } + 1 }
+            ?.takeIf { it > 0 }
+            ?: 0
+
+        root.addView(caption("Refresh rate"))
+        root.addView(
+            Spinner(this).apply {
+                adapter = ArrayAdapter(
+                    this@MainActivity,
+                    android.R.layout.simple_spinner_dropdown_item,
+                    entries,
+                )
+                setSelection(selected)
+                onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        val requested = if (position == 0) null else rates[position - 1]
+                        settings = settings.copy(
+                            display = settings.display.copy(requestedRefreshRateHz = requested),
+                        )
+                        persist()
+                    }
+
+                    override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+                }
+            },
+        )
+    }
+
+    private fun addSlider(
+        root: LinearLayout,
+        title: String,
+        initial: Float,
+        min: Float,
+        max: Float,
+        onChange: (Float) -> Unit,
+        format: (Float) -> String,
+    ) {
+        val label = TextView(this).apply { text = "$title: ${format(initial)}" }
+        val bar = SeekBar(this).apply {
+            this.max = 1000
+            progress = (((initial - min) / (max - min)) * 1000).roundToInt().coerceIn(0, 1000)
+            setOnSeekBarChangeListener(
+                object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        val value = min + (max - min) * progress / 1000f
+                        label.text = "$title: ${format(value)}"
+                        if (fromUser) onChange(value)
+                    }
+
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                },
+            )
+        }
+        root.addView(label)
+        root.addView(bar)
+    }
+
+    private fun renderControllers(controllers: List<DaydreamControllerManager.ControllerState>) {
+        controllerStatus.text = if (controllers.isEmpty()) {
+            "No Daydream controllers"
+        } else {
+            controllers.joinToString("\n") { controller ->
+                val battery = controller.batteryMillivolts?.let { " ${it} mV" } ?: ""
+                val status = if (controller.connected) "connected" else "pairing"
+                "${controller.hand.name.lowercase()} ${controller.address} $status$battery"
+            }
+        }
+    }
+
+    private fun renderLock() {
+        lockButton.text = "Lock: " + when (settings.tracking.lockState) {
+            LockState.UNLOCKED -> "unlocked"
+            LockState.POSITION -> "position locked"
+            LockState.POSITION_AND_ROTATION -> "position + rotation locked"
+        }
+    }
+
+    private fun nextLock(state: LockState): LockState = when (state) {
+        LockState.UNLOCKED -> LockState.POSITION
+        LockState.POSITION -> LockState.POSITION_AND_ROTATION
+        LockState.POSITION_AND_ROTATION -> LockState.UNLOCKED
     }
 
     private fun requestInputPermissions() {
@@ -42,6 +292,37 @@ class MainActivity : Activity() {
             requestPermissions(needed.toTypedArray(), REQUEST_INPUT_PERMISSIONS)
         }
     }
+
+    private fun persist() = repository.save(settings)
+
+    private fun title(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 26f
+    }
+
+    private fun sectionTitle(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 20f
+        setPadding(0, dp(24), 0, dp(8))
+    }
+
+    private fun caption(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 14f
+    }
+
+    private fun button(text: String, onClick: () -> Unit) = Button(this).apply {
+        this.text = text
+        setOnClickListener { onClick() }
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+    private fun dp(value: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        value.toFloat(),
+        resources.displayMetrics,
+    ).roundToInt()
 
     companion object {
         private const val REQUEST_INPUT_PERMISSIONS = 1

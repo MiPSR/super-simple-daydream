@@ -68,6 +68,8 @@ class DaydreamControllerManager(
 
     fun recenter(address: String) = connections[address]?.recenter()
 
+    fun recenterAll() = connections.values.forEach { it.recenter() }
+
     fun assignHand(address: String, hand: Hand) {
         updateState(address) { it.copy(hand = hand) }
     }
