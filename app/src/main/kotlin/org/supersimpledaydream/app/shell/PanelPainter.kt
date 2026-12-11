@@ -61,11 +61,14 @@ class PanelPainter(private val width: Int, private val height: Int) {
         lockState: LockState,
         icons: Map<String, Bitmap?> = emptyMap(),
         holdProgress: Float? = null,
+        dockOnly: Boolean = false,
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val radius = width * 0.035f
 
+        // In dock-only mode the panel is transparent and only the dock is drawn.
+        if (!dockOnly) {
         canvas.drawRoundRect(
             layout.panel.left, layout.panel.top, layout.panel.right, layout.panel.bottom,
             radius, radius, panelPaint,
@@ -123,6 +126,8 @@ class PanelPainter(private val width: Int, private val height: Int) {
             if (layout.canScrollDown) {
                 canvas.drawText("▼", layout.panel.right - width * 0.06f, layout.dock.top - height * 0.01f, smallPaint)
             }
+        }
+
         }
 
         val dockRadius = radius * 0.6f

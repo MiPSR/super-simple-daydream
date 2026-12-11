@@ -60,6 +60,7 @@ class VrShellActivity : Activity(), SensorEventListener {
     private var lastHome = false
     private var clickArmed = false
     private var homeArmed = false
+    private var dockOnly = false
     private var lastApp = false
     private var lastVolumeUp = false
     private var lastVolumeDown = false
@@ -213,8 +214,8 @@ class VrShellActivity : Activity(), SensorEventListener {
             handler.removeCallbacks(holdTick)
             val elapsed = SystemClock.elapsedRealtime() - homeDownAt
             if (!homeConsumed && elapsed < HOLD_TO_RECENTER_MS) {
-                moveTaskToBack(true)
-                return
+                dockOnly = !dockOnly
+                rebuildPanel()
             }
             holdProgress = null
             rebuildPanel()
@@ -278,7 +279,7 @@ class VrShellActivity : Activity(), SensorEventListener {
 
     private fun rebuildPanel() {
         val layout = buildPanelLayout(
-            apps = apps.map { it.packageName to it.label },
+            apps = if (dockOnly) emptyList() else apps.map { it.packageName to it.label },
             width = PANEL_SIZE.toFloat(),
             height = PANEL_SIZE.toFloat(),
             scrollOffset = scrollOffset,
@@ -286,7 +287,13 @@ class VrShellActivity : Activity(), SensorEventListener {
         scrollOffset = layout.scrollOffset
         this.layout = layout
 
-        renderer.panelBitmap = panelPainter.draw(layout, lockState, appIcons(), holdProgress)
+        renderer.panelBitmap = panelPainter.draw(
+            layout,
+            lockState,
+            if (dockOnly) emptyMap() else appIcons(),
+            holdProgress,
+            dockOnly,
+        )
         renderer.panelVersion += 1
     }
 
