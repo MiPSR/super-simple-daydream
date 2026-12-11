@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import org.supersimpledaydream.app.input.DaydreamControllerManager.ControllerState
+import org.supersimpledaydream.app.overlay.OverlayController
 import org.supersimpledaydream.app.settings.SettingsRepository
 import org.supersimpledaydream.app.shell.VrShellActivity
 import org.supersimpledaydream.core.daydream.DaydreamPacket
@@ -33,15 +34,26 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     private var homeDownAt = 0L
     private var homeHoldConsumed = false
     private var lastAssignedHand: DaydreamControllerManager.Hand? = null
+    private var overlay: OverlayController? = null
+    private var dockVisible = false
 
     private val holdHandler = Handler(Looper.getMainLooper())
     private val holdRunnable = object : Runnable {
         override fun run() {
             val elapsed = SystemClock.elapsedRealtime() - homeDownAt
-            if (elapsed >= HOLD_TO_RECENTER_MILLIS) {
+            if (elapsed >= HOLD_TO_DOCK_MILLIS) {
                 homeHoldConsumed = true
                 homeClicks = 0
-                if (!VrShellActivity.isForeground) NativeDaydream.recenter()
+                if (!VrShellActivity.isForeground) {
+                    // Long press while an app runs: the dock overlay
+                    // toggles (and recenters when nothing is streamed).
+                    if (overlay != null) {
+                        dockVisible = !dockVisible
+                        overlay!!.setVisible(dockVisible)
+                    } else {
+                        NativeDaydream.recenter()
+                    }
+                }
             } else {
                 holdHandler.postDelayed(this, HOLD_TICK_MILLIS)
             }
@@ -80,6 +92,8 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
             ACTION_RECENTER -> manager?.recenterAll()
             ACTION_DISCONNECT -> intent.getStringExtra(EXTRA_ADDRESS)?.let { manager?.disconnect(it) }
             ACTION_RECONNECT -> intent.getStringExtra(EXTRA_ADDRESS)?.let { manager?.reconnect(it) }
+            ACTION_OVERLAY_START -> startOverlay()
+            ACTION_OVERLAY_STOP -> stopOverlay()
             ACTION_ASSIGN_HAND -> {
                 val address = intent.getStringExtra(EXTRA_ADDRESS)
                 val handName = intent.getStringExtra(EXTRA_HAND)
@@ -94,7 +108,22 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         return START_STICKY
     }
 
+    private fun startOverlay() {
+        if (overlay != null) return
+        runCatching {
+            overlay = OverlayController(this).also { it.start() }
+            dockVisible = false
+        }.onFailure { Log.w(TAG, "Cannot start the dock overlay", it) }
+    }
+
+    private fun stopOverlay() {
+        overlay?.stop()
+        overlay = null
+        dockVisible = false
+    }
+
     override fun onDestroy() {
+        stopOverlay()
         manager?.stop()
         manager = null
         super.onDestroy()
@@ -198,6 +227,8 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         const val ACTION_DISCONNECT = "org.supersimpledaydream.app.action.DISCONNECT"
         const val ACTION_RECONNECT = "org.supersimpledaydream.app.action.RECONNECT"
         const val ACTION_ASSIGN_HAND = "org.supersimpledaydream.app.action.ASSIGN_HAND"
+        const val ACTION_OVERLAY_START = "org.supersimpledaydream.app.action.OVERLAY_START"
+        const val ACTION_OVERLAY_STOP = "org.supersimpledaydream.app.action.OVERLAY_STOP"
         const val EXTRA_ADDRESS = "org.supersimpledaydream.app.extra.ADDRESS"
         const val EXTRA_HAND = "org.supersimpledaydream.app.extra.HAND"
 
@@ -205,7 +236,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         private const val CHANNEL_ID = "daydream_input"
         private const val NOTIFICATION_ID = 1
         private const val DOUBLE_CLICK_MILLIS = 500L
-        private const val HOLD_TO_RECENTER_MILLIS = 1200L
+        private const val HOLD_TO_DOCK_MILLIS = 1200L
         private const val HOLD_TICK_MILLIS = 50L
     }
 }

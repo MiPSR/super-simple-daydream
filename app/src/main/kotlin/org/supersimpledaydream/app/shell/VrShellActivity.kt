@@ -128,6 +128,13 @@ class VrShellActivity : Activity(), SensorEventListener {
     override fun onResume() {
         super.onResume()
         isForeground = true
+        // Back in the launcher: the dock overlay is not needed.
+        runCatching {
+            startService(
+                Intent(this, DaydreamInputService::class.java)
+                    .setAction(DaydreamInputService.ACTION_OVERLAY_STOP),
+            )
+        }
         surfaceView.onResume()
         rotationSensor?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
@@ -242,6 +249,11 @@ class VrShellActivity : Activity(), SensorEventListener {
             apps.firstOrNull { it.packageName == entry.id }?.let { app ->
                 try {
                     startActivity(app.launchIntent)
+                    // The dock overlay follows the app into VR.
+                    startService(
+                        Intent(this, DaydreamInputService::class.java)
+                            .setAction(DaydreamInputService.ACTION_OVERLAY_START),
+                    )
                 } catch (e: Exception) {
                     toast("Cannot launch ${app.packageName}: ${e.message}")
                 }
