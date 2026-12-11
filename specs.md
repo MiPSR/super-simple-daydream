@@ -49,7 +49,7 @@ One APK containing:
 
 Runtime selection: our runtime is selected as the active OpenXR runtime through the Khronos OpenXR Runtime Broker.
 
-External apps: WiVRn client APK (patched build), any other OpenXR client.
+External apps: stock WiVRn client APK (WiVRn-APK releases), any other OpenXR client. No forked or patched client builds.
 
 Overlay model: our compositor draws the dock above the client's projection layer. The client app is not modified to draw the dock.
 
@@ -166,8 +166,7 @@ Priority settings, in order:
 - BLE central role; multiple simultaneous connections for two Daydream controllers.
 - No root.
 - Daydream View and Cardboard-style viewers.
-- WiVRn client must launch from our launcher and stream; server stays unmodified.
-- WiVRn client needs a patched build: headtracking feature optional and bindings for our controller profile.
+- WiVRn client launches from our launcher and streams with the stock APK; server stays unmodified.
 
 ## 10. Performance targets
 
@@ -191,4 +190,3 @@ Priority settings, in order:
 - Exact dock/launcher geometry and interaction.
 - Single-point SlimeVR-style head source: menu and settings shape (must be decided soon).
 - Which phones are the reference test devices.
-- WiVRn client patch maintenance strategy.

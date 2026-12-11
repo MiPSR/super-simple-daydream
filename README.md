@@ -10,9 +10,10 @@ with the Daydream controllers acting as 3DOF VR controllers.
 
 ## Status
 
-Early bring-up. The runtime builds for Android and is packaged in the app; the
-input, settings and launcher layers exist; nothing has been validated on
-hardware yet.
+Validated on hardware: the out-of-process runtime hosts stock WiVRn, the
+Daydream controller drives it (3DOF fallback hand position with live
+settings), and a WiVRn server streams playable sessions (VRChat tested).
+The shell, dock overlay and in-VR settings are still being built.
 
 ## Layout
 

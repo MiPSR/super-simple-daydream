@@ -1,0 +1,167 @@
+diff --git a/src/xrt/auxiliary/os/ssd_settings.c b/src/xrt/auxiliary/os/ssd_settings.c
+index b39ac81..b8d87b2 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.c
++++ b/src/xrt/auxiliary/os/ssd_settings.c
+@@ -24,6 +24,7 @@ static float g_controller_height_offset = 0.f;
+ static int g_controller_profile = 0;
+ static float g_controller_forward_offset = 0.25f;
+ static float g_controller_side_offset = 0.20f;
++static bool g_debug_logs = false;
+ 
+ float
+ ssd_get_ipd_meters(void)
+@@ -99,6 +100,18 @@ ssd_get_controller_side_offset(void)
+ 	return g_controller_side_offset;
+ }
+ 
++bool
++ssd_get_debug_logs(void)
++{
++	return g_debug_logs;
++}
++
++void
++ssd_set_debug_logs(bool enabled)
++{
++	g_debug_logs = enabled;
++}
++
+ #ifdef __ANDROID__
+ JNIEXPORT void JNICALL
+ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetRuntimeIpd( //
+@@ -200,4 +213,15 @@ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetControllerSide( /
+ 		g_controller_side_offset = meters;
+ 	}
+ }
++
++JNIEXPORT void JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetDebugLogs( //
++    JNIEnv *env,                                                           //
++    jobject thiz,                                                          //
++    jboolean enabled)                                                      //
++{
++	(void)env;
++	(void)thiz;
++	g_debug_logs = enabled;
++}
+ #endif
+diff --git a/src/xrt/auxiliary/os/ssd_settings.h b/src/xrt/auxiliary/os/ssd_settings.h
+index 070a367..59af27d 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.h
++++ b/src/xrt/auxiliary/os/ssd_settings.h
+@@ -86,6 +86,17 @@ ssd_get_controller_forward_offset(void);
+ float
+ ssd_get_controller_side_offset(void);
+ 
++/*!
++ * Debug logging switch for the SSD instrumentation (packets, actions,
++ * spaces). Off by default; the app turns it on over adb when a session
++ * needs tracing.
++ */
++bool
++ssd_get_debug_logs(void);
++
++void
++ssd_set_debug_logs(bool enabled);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/xrt/drivers/android/android_sensors.c b/src/xrt/drivers/android/android_sensors.c
+index a1dc8e4..208f113 100644
+--- a/src/xrt/drivers/android/android_sensors.c
++++ b/src/xrt/drivers/android/android_sensors.c
+@@ -344,7 +344,7 @@ android_device_get_tracked_pose(struct xrt_device *xdev,
+ 	{
+ 		static uint64_t last_log_ns;
+ 		uint64_t now_ns = os_monotonic_get_ns();
+-		if (now_ns - last_log_ns > 1000000000ull) {
++		if (ssd_get_debug_logs() && now_ns - last_log_ns > 1000000000ull) {
+ 			last_log_ns = now_ns;
+ 			U_LOG_W("SSD head quat=(%f %f %f %f)",
+ 			        new_relation.pose.orientation.x,
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index 3e9ba43..300a198 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -291,7 +291,7 @@ daydream_get_fusion_pose(struct daydream_device *daydream,
+ 	{
+ 		static uint64_t last_log_ns;
+ 		uint64_t now_ns = os_monotonic_get_ns();
+-		if (now_ns - last_log_ns > 1000000000ull) {
++		if (ssd_get_debug_logs() && now_ns - last_log_ns > 1000000000ull) {
+ 			last_log_ns = now_ns;
+ 			DAYDREAM_WARN(daydream,
+ 			              "SSD controller pos=(%f %f %f) quat=(%f %f %f %f)",
+@@ -406,7 +406,8 @@ daydream_device_update_inputs(struct xrt_device *xdev)
+ 		static uint32_t logged_buttons = 0;
+ 		static bool logged_touched = false;
+ 		bool touched = daydream->last.touchpad.x != 0 || daydream->last.touchpad.y != 0;
+-		if (daydream->last.buttons != logged_buttons || touched != logged_touched) {
++		if (ssd_get_debug_logs() &&
++		    (daydream->last.buttons != logged_buttons || touched != logged_touched)) {
+ 			logged_buttons = daydream->last.buttons;
+ 			logged_touched = touched;
+ 			DAYDREAM_WARN(daydream,
+diff --git a/src/xrt/state_trackers/oxr/oxr_input.c b/src/xrt/state_trackers/oxr/oxr_input.c
+index 5d1a1d5..54e4f39 100644
+--- a/src/xrt/state_trackers/oxr/oxr_input.c
++++ b/src/xrt/state_trackers/oxr/oxr_input.c
+@@ -26,6 +26,8 @@
+ #include "oxr_conversions.h"
+ #include "oxr_xret.h"
+ 
++#include "os/ssd_settings.h"
++
+ #include <math.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -1162,7 +1164,8 @@ oxr_input_combine_input(struct oxr_session *sess,
+ 	*out_timestamp = res_timestamp;
+ 
+ 	// Debug: log vec1 combine results (trigger/squeeze values) on change.
+-	if (res.type == XRT_INPUT_TYPE_VEC1_ZERO_TO_ONE || res.type == XRT_INPUT_TYPE_VEC1_MINUS_ONE_TO_ONE) {
++	if (ssd_get_debug_logs() &&
++	    (res.type == XRT_INPUT_TYPE_VEC1_ZERO_TO_ONE || res.type == XRT_INPUT_TYPE_VEC1_MINUS_ONE_TO_ONE)) {
+ 		static uint32_t dbg_last_key = 0;
+ 		static float dbg_last_value = -999.f;
+ 		static bool dbg_last_active = false;
+@@ -2229,7 +2232,7 @@ oxr_action_get_vector1f(struct oxr_logger *log,
+ 	OXR_ACTION_GET_FILLER(vec1);
+ 
+ 	// Debug: log every vector1 action change (trigger/squeeze values).
+-	{
++	if (ssd_get_debug_logs()) {
+ 		static uint32_t last_key = 0;
+ 		static float last_value = 0.f;
+ 		if (act_key != last_key || data->currentState != last_value) {
+diff --git a/src/xrt/state_trackers/oxr/oxr_space.c b/src/xrt/state_trackers/oxr/oxr_space.c
+index 480040f..51e9a08 100644
+--- a/src/xrt/state_trackers/oxr/oxr_space.c
++++ b/src/xrt/state_trackers/oxr/oxr_space.c
+@@ -27,6 +27,7 @@
+ #include "oxr_xret.h"
+ 
+ #include "os/os_time.h"
++#include "os/ssd_settings.h"
+ #include "util/u_debug.h"
+ #include "util/u_time.h"
+ 
+@@ -523,7 +524,7 @@ oxr_space_locate(
+ 
+ 		OXR_XRT_POSE_TO_XRPOSEF(XRT_POSE_IDENTITY, location->pose);
+ 
+-		if (spc->space_type == OXR_SPACE_TYPE_ACTION) {
++		if (spc->space_type == OXR_SPACE_TYPE_ACTION && ssd_get_debug_logs()) {
+ 			U_LOG_W("SSD locate INVALID action key=%u base=%d", spc->act_key, (int)baseSpc->space_type);
+ 		}
+ 
+@@ -552,7 +553,7 @@ oxr_space_locate(
+ 	location->locationFlags = xrt_to_xr_space_location_flags(result.relation_flags);
+ 
+ 	// Debug: surface action space locations.
+-	if (spc->space_type == OXR_SPACE_TYPE_ACTION) {
++	if (spc->space_type == OXR_SPACE_TYPE_ACTION && ssd_get_debug_logs()) {
+ 		static uint64_t last_log_ns[64];
+ 		uint64_t now_ns = os_monotonic_get_ns();
+ 		uint32_t slot = spc->act_key & 63;

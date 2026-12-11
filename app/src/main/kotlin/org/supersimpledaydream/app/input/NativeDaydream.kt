@@ -21,6 +21,7 @@ object NativeDaydream {
     private external fun nativeSetControllerProfile(profile: Int)
     private external fun nativeSetControllerForward(meters: Float)
     private external fun nativeSetControllerSide(meters: Float)
+    private external fun nativeSetDebugLogs(enabled: Boolean)
 
     fun push(packet: ByteArray) {
         if (!ensureLoaded()) return
@@ -68,6 +69,12 @@ object NativeDaydream {
             nativeSetControllerForward(forwardCm / 100f)
             nativeSetControllerSide(sideCm / 100f)
         }
+    }
+
+    /** Turns the runtime's SSD debug logging on or off, live. */
+    fun setDebugLogs(enabled: Boolean) {
+        if (!ensureLoaded()) return
+        runCatching { nativeSetDebugLogs(enabled) }
     }
 
     private fun ensureLoaded(): Boolean {

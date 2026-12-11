@@ -49,11 +49,18 @@ otherwise:
 ## Controller model
 
 - WiVRn suggests bindings for every interaction profile the runtime advertises.
-- The baseline fallback is `khr/simple_controller`: `aim/pose`, `grip/pose`,
-  `select/click`, `menu/click`.
-- There is no standard Daydream interaction profile. Either expose
-  `khr/simple_controller`, or define a custom profile and patch the client's
-  suggested bindings.
+- The runtime exposes the Daydream controller as an Oculus Touch style
+  controller (`/interaction_profiles/oculus/touch_controller`) first, so the
+  stock client binds real float `trigger/value` and `squeeze/value` actions.
+  `khr/simple_controller` stays available as the fallback profile.
+- The driver must follow the Monado input contract: `update_inputs` marks
+  every produced input `active`; the action layer refuses values from
+  inactive inputs.
+- The device claims its own tracking origin: Monado's generic builder
+  otherwise parks 3DOF controllers at a nominal spot (0.2, 1.3, -0.5) that
+  stacks on the driver's own pose. The 3DOF fallback hand position (forward,
+  side, height) is adjustable live from the app settings; a future 6DOF
+  source replaces it.
 - The client turns OpenXR actions into `wivrn::device_id` values and sends them
   to the server (`client/scenes/stream_actions.cpp`).
 - Gamepads use `/user/gamepad/...` paths and are forwarded to the PC.
@@ -67,8 +74,9 @@ The stock client declares:
               android:required="true" android:version="1" />
 ```
 
-A phone does not provide that feature. A phone build must make it optional or
-remove it.
+A phone does not provide that feature. Adb installs ignore `uses-feature`
+requirements, so the stock APK installs and runs unchanged; only Play Store
+filtering would care.
 
 ## What our runtime can skip
 

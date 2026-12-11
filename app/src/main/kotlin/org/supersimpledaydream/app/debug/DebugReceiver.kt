@@ -6,22 +6,36 @@ import android.content.Intent
 import org.supersimpledaydream.app.input.NativeDaydream
 
 /**
- * Debug-only packet injector used to test the runtime input chain over adb.
+ * Debug-only hooks used to drive the runtime input chain over adb.
+ *
+ * Inject a raw Daydream BLE packet (40 hex chars):
  *
  * adb shell am broadcast -a org.supersimpledaydream.app.DEBUG_PUSH \
  *   -n org.supersimpledaydream.app/.debug.DebugReceiver --es packet <40 hex chars>
+ *
+ * Toggle the runtime's SSD debug logging (packets, actions, spaces):
+ *
+ * adb shell am broadcast -a org.supersimpledaydream.app.DEBUG_LOGS \
+ *   -n org.supersimpledaydream.app/.debug.DebugReceiver --ez enabled true
  */
 class DebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val hex = intent.getStringExtra(EXTRA_PACKET) ?: return
-        val bytes = runCatching {
-            hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-        }.getOrNull() ?: return
-        NativeDaydream.push(bytes)
+        when (intent.action) {
+            ACTION_PUSH -> {
+                val hex = intent.getStringExtra(EXTRA_PACKET) ?: return
+                val bytes = runCatching {
+                    hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                }.getOrNull() ?: return
+                NativeDaydream.push(bytes)
+            }
+            ACTION_LOGS -> NativeDaydream.setDebugLogs(intent.getBooleanExtra(EXTRA_ENABLED, false))
+        }
     }
 
     companion object {
-        const val ACTION = "org.supersimpledaydream.app.DEBUG_PUSH"
+        const val ACTION_PUSH = "org.supersimpledaydream.app.DEBUG_PUSH"
         const val EXTRA_PACKET = "packet"
+        const val ACTION_LOGS = "org.supersimpledaydream.app.DEBUG_LOGS"
+        const val EXTRA_ENABLED = "enabled"
     }
 }

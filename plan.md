@@ -8,7 +8,7 @@ Critical path: **WiVRn client launches and streams on a phone under our runtime.
 
 - Gradle project with Kotlin app module and NDK C++ module.
 - Fork Monado as a pinned dependency/submodule.
-- Build scripts for the app, the runtime and the patched WiVRn client.
+- Build scripts for the app and the runtime.
 - CI: build APK, runtime library, WiVRn client.
 
 Exit: reproducible build on a clean machine.
@@ -25,9 +25,8 @@ Exit: stereo scene renders in the Daydream View with head orientation and recent
 
 ## Phase 2 - WiVRn client bring-up
 
-- Patch the WiVRn client manifest: `android.hardware.vr.headtracking` not required.
-- Add a controller interaction profile our runtime exposes.
-- Build and install the patched client.
+- Install the stock WiVRn client APK from GitHub (adb installs ignore the headtracking feature requirement).
+- Expose an Oculus Touch style interaction profile so the stock client binds real float trigger/squeeze actions.
 - Connect to a WiVRn server and stream.
 - Measure latency, decode load and heat.
 

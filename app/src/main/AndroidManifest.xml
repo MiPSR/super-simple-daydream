@@ -61,12 +61,13 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
-        <!-- TODO: debug-only packet injector, remove before release. -->
+        <!-- TODO: debug-only hooks, remove before release. -->
         <receiver
             android:name=".debug.DebugReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="org.supersimpledaydream.app.DEBUG_PUSH" />
+                <action android:name="org.supersimpledaydream.app.DEBUG_LOGS" />
             </intent-filter>
         </receiver>
 
