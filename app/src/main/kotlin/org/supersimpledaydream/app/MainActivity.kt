@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.nfc.NfcAdapter
+import android.nfc.Tag
+import android.nfc.tech.Ndef
 import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
@@ -53,11 +56,25 @@ class MainActivity : Activity() {
 
         setContentView(buildContentView())
         applyToRuntime()
+
+        // Launched by the Daydream viewer's NFC tag (backup dispatch
+        // path; reader mode below is the primary one).
+        if (intent?.action == NfcAdapter.ACTION_NDEF_DISCOVERED) {
+            startActivity(Intent(this, VrShellActivity::class.java))
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == NfcAdapter.ACTION_NDEF_DISCOVERED) {
+            startActivity(Intent(this, VrShellActivity::class.java))
+        }
     }
 
     override fun onResume() {
         super.onResume()
         ControllerStatusRegistry.addListener(controllerListener)
+        enableDaydreamTagInterception()
 
         when {
             hasBluetoothPermissions() -> startInputService()
@@ -70,7 +87,41 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         ControllerStatusRegistry.removeListener(controllerListener)
+        disableDaydreamTagInterception()
         super.onPause()
+    }
+
+    /**
+     * The Daydream View's NFC chip carries google.vr NDEF records plus a
+     * dead AAR for Google VR Services. Reader mode in our foreground
+     * activity intercepts the tag before the dispatch system, so sliding
+     * the phone into the viewer drops straight into the shell.
+     */
+    private fun enableDaydreamTagInterception() {
+        val adapter = NfcAdapter.getDefaultAdapter(this) ?: return
+        runCatching {
+            adapter.enableReaderMode(
+                this,
+                { tag -> onDaydreamTag(tag) },
+                NfcAdapter.FLAG_READER_NFC_A,
+                null,
+            )
+        }
+    }
+
+    private fun disableDaydreamTagInterception() {
+        val adapter = NfcAdapter.getDefaultAdapter(this) ?: return
+        runCatching { adapter.disableReaderMode(this) }
+    }
+
+    private fun onDaydreamTag(tag: Tag) {
+        val records = runCatching { Ndef.get(tag)?.ndefMessage?.records.orEmpty() }.getOrDefault(emptyArray())
+        val isDaydream = records.any { record ->
+            String(record.type ?: ByteArray(0)).startsWith("google.vr/")
+        }
+        if (!isDaydream) return
+
+        runOnUiThread { startActivity(Intent(this, VrShellActivity::class.java)) }
     }
 
     override fun onRequestPermissionsResult(

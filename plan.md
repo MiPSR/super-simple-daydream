@@ -63,6 +63,11 @@ Exit: both controllers work together across app restarts.
 
 Exit: in WiVRn, menu button shows the dock overlay without breaking the stream.
 
+Status: the overlay session exists (`XR_EXTX_overlay`, dock quad with
+recenter/close/settings) but is not yet verified on hardware; see
+`docs/overlay-and-nfc.md`. The dock/window redesign (Quest-like, launcher
+and settings windows) is still open.
+
 ## Phase 6 - Display and tracking settings
 
 - Panel usage % horizontal/vertical.
