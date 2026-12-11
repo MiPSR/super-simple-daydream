@@ -252,8 +252,25 @@ class VrShellActivity : Activity(), SensorEventListener {
         when {
             layout.recenter.contains(x, y) -> recenter()
             layout.lock.contains(x, y) -> cycleLock()
-            layout.exit.contains(x, y) -> finish()
+            layout.exit.contains(x, y) -> stopEverything()
         }
+    }
+
+    /**
+     * Closing the shell stops the whole stack: the runtime, the input
+     * service and this process.
+     */
+    private fun stopEverything() {
+        runCatching {
+            stopService(Intent(this, DaydreamInputService::class.java))
+            stopService(Intent(this, org.freedesktop.monado.ipc.MonadoService::class.java))
+        }
+        android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) stopEverything()
+        super.onDestroy()
     }
 
     private fun recenter() {
