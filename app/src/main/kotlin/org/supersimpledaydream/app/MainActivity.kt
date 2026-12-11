@@ -29,6 +29,7 @@ import org.supersimpledaydream.app.launcher.VrAppCatalog
 import org.supersimpledaydream.app.runtime.NativeRuntime
 import org.supersimpledaydream.app.settings.SettingsRepository
 import org.supersimpledaydream.app.shell.VrShellActivity
+import org.supersimpledaydream.core.input.ControllerProfile
 import org.supersimpledaydream.core.input.DeviceSlot
 import org.supersimpledaydream.core.settings.AppSettings
 
@@ -134,6 +135,27 @@ class MainActivity : Activity() {
             },
             format = { value -> "${value.roundToInt()} cm" },
         )
+        val profileButton = button("", {})
+        fun refreshProfileButton() {
+            profileButton.text = "Controller type: " +
+                when (settings.input.controllerProfile) {
+                    ControllerProfile.TOUCH -> "Touch (trigger/stick)"
+                    ControllerProfile.SIMPLE -> "Simple (select)"
+                }
+        }
+        profileButton.setOnClickListener {
+            val next = if (settings.input.controllerProfile == ControllerProfile.TOUCH) {
+                ControllerProfile.SIMPLE
+            } else {
+                ControllerProfile.TOUCH
+            }
+            settings = settings.copy(input = settings.input.copy(controllerProfile = next))
+            persist()
+            refreshProfileButton()
+        }
+        refreshProfileButton()
+        root.addView(profileButton)
+        root.addView(caption("Touch is the default for stock apps; applied on restart."))
         root.addView(caption("Recenter and lock live in the VR dock."))
 
         root.addView(sectionTitle("Display"))
@@ -420,6 +442,7 @@ class MainActivity : Activity() {
             NativeDaydream.setIpd(settings.display.ipdMeters)
             NativeDaydream.setUserHeight(settings.input.userHeightCm)
             NativeDaydream.setControllerHeight(settings.input.controllerHeightOffsetCm)
+            NativeDaydream.setControllerProfile(settings.input.controllerProfile)
         }
     }
 

@@ -1,5 +1,6 @@
 package org.supersimpledaydream.app.input
 
+import org.supersimpledaydream.core.input.ControllerProfile
 import org.supersimpledaydream.core.input.DeviceSlot
 
 /**
@@ -17,6 +18,7 @@ object NativeDaydream {
     private external fun nativeRecenter()
     private external fun nativeSetUserHeight(meters: Float)
     private external fun nativeSetControllerHeight(meters: Float)
+    private external fun nativeSetControllerProfile(profile: Int)
 
     fun push(packet: ByteArray) {
         if (!ensureLoaded()) return
@@ -46,6 +48,15 @@ object NativeDaydream {
     fun setControllerHeight(offsetCm: Float) {
         if (!ensureLoaded()) return
         runCatching { nativeSetControllerHeight(offsetCm / 100f) }
+    }
+
+    /**
+     * Decides which interaction profile apps bind first. Must be set before
+     * the runtime probes the controller.
+     */
+    fun setControllerProfile(profile: ControllerProfile) {
+        if (!ensureLoaded()) return
+        runCatching { nativeSetControllerProfile(profile.ordinal) }
     }
 
     private fun ensureLoaded(): Boolean {

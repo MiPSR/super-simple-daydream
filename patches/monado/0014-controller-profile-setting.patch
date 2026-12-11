@@ -1,0 +1,115 @@
+diff --git a/src/xrt/auxiliary/os/ssd_settings.c b/src/xrt/auxiliary/os/ssd_settings.c
+index 41f30c7..d20d99a 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.c
++++ b/src/xrt/auxiliary/os/ssd_settings.c
+@@ -21,6 +21,7 @@ static bool g_recenter_request = false;
+ static struct xrt_quat g_head_orientation = {0.f, 0.f, 0.f, 1.f};
+ static float g_user_height = 1.77f;
+ static float g_controller_height_offset = 0.f;
++static int g_controller_profile = 0;
+ 
+ float
+ ssd_get_ipd_meters(void)
+@@ -78,6 +79,12 @@ ssd_get_controller_height_offset(void)
+ 	return g_controller_height_offset;
+ }
+ 
++int
++ssd_get_controller_profile(void)
++{
++	return g_controller_profile;
++}
++
+ #ifdef __ANDROID__
+ JNIEXPORT void JNICALL
+ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetRuntimeIpd( //
+@@ -140,4 +147,17 @@ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetControllerHeight(
+ 		g_controller_height_offset = meters;
+ 	}
+ }
++
++JNIEXPORT void JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetControllerProfile( //
++    JNIEnv *env,                                                                 //
++    jobject thiz,                                                                //
++    jint profile)                                                                //
++{
++	(void)env;
++	(void)thiz;
++	if (profile == 0 || profile == 1) {
++		g_controller_profile = profile;
++	}
++}
+ #endif
+diff --git a/src/xrt/auxiliary/os/ssd_settings.h b/src/xrt/auxiliary/os/ssd_settings.h
+index 6a12178..301da24 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.h
++++ b/src/xrt/auxiliary/os/ssd_settings.h
+@@ -64,6 +64,16 @@ ssd_get_user_height(void);
+ float
+ ssd_get_controller_height_offset(void);
+ 
++/*!
++ * Which interaction profile the runtime exposes first for the Daydream
++ * controller: 0 an Oculus Touch style controller (trigger, squeeze,
++ * thumbstick), 1 the bare khr/simple_controller. Apps bind the first
++ * profile they suggest bindings for, so this decides what stock clients
++ * such as WiVRn see. Read once when the controller device is created.
++ */
++int
++ssd_get_controller_profile(void);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index fc28ae2..37f2822 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -484,7 +484,29 @@ static struct xrt_binding_output_pair touch_outputs[] = {
+     {XRT_OUTPUT_NAME_TOUCH_HAPTIC, XRT_OUTPUT_NAME_TOUCH_HAPTIC},
+ };
+ 
+-static struct xrt_binding_profile binding_profiles[2] = {
++/*
++ * OpenXR makes the first binding profile the app suggests bindings for the
++ * current one, so this order decides what stock clients such as WiVRn see.
++ * The app settings pick the ordering; the touch controller is the default.
++ */
++static struct xrt_binding_profile binding_profiles_touch_first[2] = {
++    {
++        .name = XRT_DEVICE_TOUCH_CONTROLLER,
++        .inputs = touch_inputs,
++        .input_count = ARRAY_SIZE(touch_inputs),
++        .outputs = touch_outputs,
++        .output_count = ARRAY_SIZE(touch_outputs),
++    },
++    {
++        .name = XRT_DEVICE_SIMPLE_CONTROLLER,
++        .inputs = simple_inputs,
++        .input_count = ARRAY_SIZE(simple_inputs),
++        .outputs = NULL,
++        .output_count = 0,
++    },
++};
++
++static struct xrt_binding_profile binding_profiles_simple_first[2] = {
+     {
+         .name = XRT_DEVICE_SIMPLE_CONTROLLER,
+         .inputs = simple_inputs,
+@@ -560,8 +582,13 @@ daydream_device_create(struct os_ble_device *ble)
+ 	dd->base.outputs[0].name = XRT_OUTPUT_NAME_TOUCH_HAPTIC;
+ 
+ 	dd->base.set_output = daydream_set_output;
+-	dd->base.binding_profiles = binding_profiles;
+-	dd->base.binding_profile_count = ARRAY_SIZE(binding_profiles);
++	if (ssd_get_controller_profile() == 1) {
++		dd->base.binding_profiles = binding_profiles_simple_first;
++		dd->base.binding_profile_count = ARRAY_SIZE(binding_profiles_simple_first);
++	} else {
++		dd->base.binding_profiles = binding_profiles_touch_first;
++		dd->base.binding_profile_count = ARRAY_SIZE(binding_profiles_touch_first);
++	}
+ 
+ 	static int controller_num = 0;
+ 	snprintf(dd->base.str, XRT_DEVICE_NAME_LEN, "Daydream");

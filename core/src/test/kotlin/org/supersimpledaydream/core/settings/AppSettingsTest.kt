@@ -1,5 +1,6 @@
 package org.supersimpledaydream.core.settings
 
+import org.supersimpledaydream.core.input.ControllerProfile
 import org.supersimpledaydream.core.input.DeviceSlot
 import org.supersimpledaydream.core.tracking.LockState
 import kotlin.math.abs
@@ -27,6 +28,10 @@ private fun defaults() {
     assertClose(1f, settings.display.horizontalUsage, "default horizontal")
     assertTrue(settings.display.requestedRefreshRateHz == null, "no default refresh rate")
     assertTrue(settings.tracking.lockState == LockState.UNLOCKED, "default lock")
+    assertTrue(
+        settings.input.controllerProfile == ControllerProfile.TOUCH,
+        "default controller profile is touch",
+    )
     assertTrue(settings.mappings[DeviceSlot.RIGHT] == "dualDaydream", "default mapping")
 }
 
@@ -42,7 +47,11 @@ private fun roundTrip() {
             distortionK2 = 0.05f,
         ),
         tracking = TrackingPreferences(lockState = LockState.POSITION, recenterOnStart = false),
-        input = InputPreferences(userHeightCm = 183f, controllerHeightOffsetCm = 12f),
+        input = InputPreferences(
+            userHeightCm = 183f,
+            controllerHeightOffsetCm = 12f,
+            controllerProfile = ControllerProfile.SIMPLE,
+        ),
         mappings = AppSettings.DEFAULT_MAPPINGS + (DeviceSlot.RIGHT to "singleDaydreamRight"),
         hands = mapOf("AA:BB:CC:DD:EE:FF" to DeviceSlot.LEFT),
     )
@@ -62,6 +71,7 @@ private fun invalidValuesFallBack() {
             AppSettings.KEY_DISTORTION_K1 to "9",
             AppSettings.KEY_USER_HEIGHT to "999",
             AppSettings.KEY_CONTROLLER_HEIGHT to "-999",
+            AppSettings.KEY_CONTROLLER_PROFILE to "NOPE",
         ),
     )
     assertClose(1f, restored.display.horizontalUsage, "invalid float keeps default")
@@ -72,6 +82,10 @@ private fun invalidValuesFallBack() {
     assertClose(-100f, restored.input.controllerHeightOffsetCm, "controller height clamped")
     assertTrue(restored.display.requestedRefreshRateHz == null, "zero rate is no request")
     assertTrue(restored.tracking.lockState == LockState.UNLOCKED, "unknown lock falls back")
+    assertTrue(
+        restored.input.controllerProfile == ControllerProfile.TOUCH,
+        "unknown profile falls back",
+    )
 }
 
 private fun unknownKeysIgnored() {
