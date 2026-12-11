@@ -60,6 +60,7 @@
 	X(xrCreateInstance)                                                                                        \
 	X(xrDestroyInstance)                                                                                      \
 	X(xrGetSystem)                                                                                            \
+	X(xrGetOpenGLESGraphicsRequirementsKHR)                                                                           \
 	X(xrStringToPath)                                                                                         \
 	X(xrCreateSession)                                                                                         \
 	X(xrDestroySession)                                                                                       \
@@ -422,7 +423,6 @@ load_functions(XrInstance instance)
 	LOAD(xrInitializeLoaderKHR);
 	LOAD(xrEnumerateInstanceExtensionProperties);
 	LOAD(xrCreateInstance);
-	LOAD(xrGetSystem);
 #undef LOAD
 	return true;
 }
@@ -443,9 +443,11 @@ load_session_functions(void)
 	LOAD(xrCreateSession);
 	LOAD(xrDestroySession);
 	LOAD(xrDestroyInstance);
+	LOAD(xrGetSystem);
+	LOAD(xrGetOpenGLESGraphicsRequirementsKHR);
+	LOAD(xrStringToPath);
 	LOAD(xrCreateReferenceSpace);
 	LOAD(xrDestroySpace);
-	LOAD(xrStringToPath);
 	LOAD(xrEnumerateSwapchainFormats);
 	LOAD(xrCreateSwapchain);
 	LOAD(xrDestroySwapchain);
@@ -550,6 +552,11 @@ init_openxr(void)
 	}
 	LOGI("overlay instance created");
 
+	// Everything else resolves against the instance from here on.
+	if (!load_session_functions()) {
+		return false;
+	}
+
 	XrSystemGetInfo system_info = {
 	    .type = XR_TYPE_SYSTEM_GET_INFO,
 	    .next = NULL,
@@ -560,16 +567,22 @@ init_openxr(void)
 		LOGE("xrGetSystem failed: %d", (int)xret);
 		return false;
 	}
+
+	// GLES sessions require the requirements call before creation.
+	XrGraphicsRequirementsOpenGLESKHR gl_requirements = {
+	    .type = XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR,
+	};
+	xret = fn_xrGetOpenGLESGraphicsRequirementsKHR(g_state.instance, g_state.system, &gl_requirements);
+	if (xret != XR_SUCCESS) {
+		LOGE("xrGetOpenGLESRequirementsKHR failed: %d", (int)xret);
+		return false;
+	}
 	return true;
 }
 
 static bool
 create_session(void)
 {
-	if (!load_session_functions()) {
-		return false;
-	}
-
 	XrGraphicsBindingOpenGLESAndroidKHR gl_binding = {
 	    .type = XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR,
 	    .next = NULL,

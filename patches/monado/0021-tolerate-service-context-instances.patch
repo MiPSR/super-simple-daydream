@@ -1,0 +1,19 @@
+diff --git a/src/xrt/auxiliary/android/android_instance_base.c b/src/xrt/auxiliary/android/android_instance_base.c
+index 2e2bcd8..f06ca27 100644
+--- a/src/xrt/auxiliary/android/android_instance_base.c
++++ b/src/xrt/auxiliary/android/android_instance_base.c
+@@ -140,9 +140,13 @@ android_instance_base_init(struct android_instance_base *aib,
+ 
+ 	aib->lifecycle_callbacks = android_lifecycle_callbacks_create(&aib->base);
+ 
++	// Overlay clients can live in a service with no activity context:
++	// the register/remove functions handle the missing callbacks, so
++	// keep going instead of failing the whole instance.
+ 	if (aib->lifecycle_callbacks == NULL) {
+-		return XRT_ERROR_ALLOCATION;
++		U_LOG_W("No activity lifecycle callbacks (service context?)");
+ 	}
++
+ 	return XRT_SUCCESS;
+ }
+ 

@@ -36,6 +36,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     private var homeHoldConsumed = false
     private var lastVolumeUp = false
     private var lastVolumeUpStable = 0
+    private var screenshotComboConsumed = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastAssignedHand: DaydreamControllerManager.Hand? = null
     private var overlay: OverlayController? = null
@@ -242,7 +243,8 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         }
 
         // Home + volume up = screenshot. The volume up edge is debounced
-        // the same way; while home is held it consumes the hold.
+        // the same way; while home is held it consumes the hold. The
+        // combo fires once per volume up press.
         val volumeUp = packet.buttons.volumeUp
         if (volumeUp == lastVolumeUp) {
             lastVolumeUpStable++
@@ -250,12 +252,20 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
             lastVolumeUp = volumeUp
             lastVolumeUpStable = 1
         }
-        if (lastVolumeUpStable >= DEBOUNCE_PACKETS && volumeUp && homeDown) {
+        if (lastVolumeUpStable >= DEBOUNCE_PACKETS && volumeUp && homeDown && !screenshotComboConsumed) {
+            screenshotComboConsumed = true
             homeHoldConsumed = true
             holdHandler.removeCallbacks(holdRunnable)
-            ScreenshotBridge.captureAsync(this) { path ->
-                mainHandler.post { toast(if (path != null) "Screenshot: $path" else "Screenshot failed") }
+            if (!ScreenshotBridge.isReady()) {
+                mainHandler.post { toast("Enable screenshots in the app settings first") }
+            } else {
+                ScreenshotBridge.captureAsync(this) { path ->
+                    mainHandler.post { toast(if (path != null) "Screenshot: $path" else "Screenshot failed") }
+                }
             }
+        }
+        if (lastVolumeUpStable >= DEBOUNCE_PACKETS && !volumeUp) {
+            screenshotComboConsumed = false
         }
     }
 

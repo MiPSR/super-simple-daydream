@@ -3,6 +3,7 @@ package org.supersimpledaydream.app.debug
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import org.supersimpledaydream.app.input.DaydreamInputService
 import org.supersimpledaydream.app.input.NativeDaydream
 
 /**
@@ -29,6 +30,11 @@ class DebugReceiver : BroadcastReceiver() {
                 NativeDaydream.push(bytes)
             }
             ACTION_LOGS -> NativeDaydream.setDebugLogs(intent.getBooleanExtra(EXTRA_ENABLED, false))
+            ACTION_OVERLAY -> {
+                val service = Intent(context, DaydreamInputService::class.java)
+                    .setAction(intent.getStringExtra(EXTRA_OVERLAY_ACTION) ?: DaydreamInputService.ACTION_OVERLAY_START)
+                context.startForegroundService(service)
+            }
         }
     }
 
@@ -37,5 +43,7 @@ class DebugReceiver : BroadcastReceiver() {
         const val EXTRA_PACKET = "packet"
         const val ACTION_LOGS = "org.supersimpledaydream.app.DEBUG_LOGS"
         const val EXTRA_ENABLED = "enabled"
+        const val ACTION_OVERLAY = "org.supersimpledaydream.app.DEBUG_OVERLAY"
+        const val EXTRA_OVERLAY_ACTION = "overlayAction"
     }
 }

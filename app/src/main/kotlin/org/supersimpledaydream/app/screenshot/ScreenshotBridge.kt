@@ -39,6 +39,8 @@ object ScreenshotBridge {
     @Volatile
     private var projection: MediaProjection? = null
 
+    private val captureInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private val executor = Executors.newSingleThreadExecutor()
     private val handlerThread = HandlerThread("ssd-shot").also { it.start() }
     private val handler = Handler(handlerThread.looper)
@@ -70,12 +72,16 @@ object ScreenshotBridge {
 
     /**
      * Mirrors the screen briefly, saves a PNG and reports its display
-     * name, or null when capture failed.
+     * name, or null when capture failed. Only one capture runs at a
+     * time; concurrent requests are dropped.
      */
     fun captureAsync(context: Context, onDone: (String?) -> Unit) {
         val mediaProjection = projection
         if (mediaProjection == null) {
             onDone(null)
+            return
+        }
+        if (!captureInFlight.compareAndSet(false, true)) {
             return
         }
         executor.execute {
@@ -123,6 +129,7 @@ object ScreenshotBridge {
             } finally {
                 display?.release()
                 reader?.close()
+                captureInFlight.set(false)
             }
         }
     }
