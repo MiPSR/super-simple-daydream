@@ -1,0 +1,51 @@
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index 300a198..f1215de 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -426,22 +426,34 @@ daydream_device_update_inputs(struct xrt_device *xdev)
+ 
+ 	set_bool_input(daydream, DAYDREAM_TOUCH_TRIGGER_TOUCH, now, touched);
+ 	set_vec1_input(daydream, DAYDREAM_TOUCH_TRIGGER_VALUE, now, click ? 1.0f : 0.0f);
+-	set_vec1_input(daydream, DAYDREAM_TOUCH_SQUEEZE_VALUE, now, app ? 1.0f : 0.0f);
+-	set_vec2_input(daydream, DAYDREAM_TOUCH_THUMBSTICK, now, x, -y);
+-	set_bool_input(daydream, DAYDREAM_TOUCH_THUMBSTICK_TOUCH, now, touched);
+ 	set_bool_input(daydream, DAYDREAM_TOUCH_THUMBSTICK_CLICK, now, click);
+ 	set_bool_input(daydream, DAYDREAM_TOUCH_THUMBREST_TOUCH, now, false);
+-	set_bool_input(daydream, DAYDREAM_TOUCH_A_CLICK, now, click);
+-	set_bool_input(daydream, DAYDREAM_TOUCH_A_TOUCH, now, touched);
+-	set_bool_input(daydream, DAYDREAM_TOUCH_B_CLICK, now, app);
+-	set_bool_input(daydream, DAYDREAM_TOUCH_B_TOUCH, now, app);
+-	set_bool_input(daydream, DAYDREAM_TOUCH_X_CLICK, now, home);
+-	set_bool_input(daydream, DAYDREAM_TOUCH_X_TOUCH, now, home);
+-	set_bool_input(daydream, DAYDREAM_TOUCH_Y_CLICK, now, false);
+-	set_bool_input(daydream, DAYDREAM_TOUCH_Y_TOUCH, now, false);
+-	set_bool_input(daydream, DAYDREAM_TOUCH_MENU_CLICK, now, app);
+ 	set_bool_input(daydream, DAYDREAM_TOUCH_SYSTEM_CLICK, now, home);
+ 
++	// Default remap, mirrored per hand:
++	//   touchpad click = trigger, touchpad xy = thumbstick
++	//   volume down    = squeeze/grab
++	//   volume up      = A on the right controller, X on the left
++	//   circle/app     = B on the right controller, Y on the left (menu stays on
++	//                    it too, the touch profile only binds menu on the left)
++	//   bar/home       = system button
++	bool volup = (daydream->last.buttons & DAYDREAM_VOLUP_BUTTON_MASK) != 0;
++	bool voldn = (daydream->last.buttons & DAYDREAM_VOLDN_BUTTON_MASK) != 0;
++	bool right = ssd_get_hand() != 0;
++
++	set_vec1_input(daydream, DAYDREAM_TOUCH_SQUEEZE_VALUE, now, voldn ? 1.0f : 0.0f);
++	set_vec2_input(daydream, DAYDREAM_TOUCH_THUMBSTICK, now, x, -y);
++	set_bool_input(daydream, DAYDREAM_TOUCH_THUMBSTICK_TOUCH, now, touched);
++	set_bool_input(daydream, DAYDREAM_TOUCH_A_CLICK, now, right && volup);
++	set_bool_input(daydream, DAYDREAM_TOUCH_A_TOUCH, now, right && volup);
++	set_bool_input(daydream, DAYDREAM_TOUCH_X_CLICK, now, !right && volup);
++	set_bool_input(daydream, DAYDREAM_TOUCH_X_TOUCH, now, !right && volup);
++	set_bool_input(daydream, DAYDREAM_TOUCH_B_CLICK, now, right && app);
++	set_bool_input(daydream, DAYDREAM_TOUCH_B_TOUCH, now, right && app);
++	set_bool_input(daydream, DAYDREAM_TOUCH_Y_CLICK, now, !right && app);
++	set_bool_input(daydream, DAYDREAM_TOUCH_Y_TOUCH, now, !right && app);
++	set_bool_input(daydream, DAYDREAM_TOUCH_MENU_CLICK, now, app);
++
+ 	// Done now.
+ 
+ 	os_mutex_unlock(&daydream->lock);

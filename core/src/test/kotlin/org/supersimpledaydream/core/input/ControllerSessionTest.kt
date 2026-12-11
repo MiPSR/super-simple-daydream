@@ -50,7 +50,7 @@ private fun mergesGamepadAndDaydream() {
     )
     session.update(
         DeviceSlot.RIGHT,
-        mapOf(PhysicalInput.Button(DeviceSlot.RIGHT, ButtonControl.APP) to 1f),
+        mapOf(PhysicalInput.Button(DeviceSlot.RIGHT, ButtonControl.VOLUME_DOWN) to 1f),
     )
     session.update(
         DeviceSlot.GAMEPAD,
@@ -76,7 +76,7 @@ private fun profileCanBeReplaced() {
     session.setProfile(DeviceSlot.RIGHT, DefaultProfiles.dualDaydream)
     session.update(
         DeviceSlot.RIGHT,
-        mapOf(PhysicalInput.Button(DeviceSlot.RIGHT, ButtonControl.APP) to 1f),
+        mapOf(PhysicalInput.Button(DeviceSlot.RIGHT, ButtonControl.VOLUME_DOWN) to 1f),
     )
     val actions = session.actions()
     assertClose(1f, actions.getValue(VirtualAction.RIGHT_GRIP), "new profile is used")

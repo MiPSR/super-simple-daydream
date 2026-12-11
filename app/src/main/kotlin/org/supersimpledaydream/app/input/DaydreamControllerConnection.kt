@@ -30,8 +30,12 @@ class DaydreamControllerConnection(
 
     private var gatt: BluetoothGatt? = null
     private var controlCharacteristic: BluetoothGattCharacteristic? = null
+    private var connected = false
 
     val address: String get() = device.address
+
+    /** True once the GATT layer reports the link up, until it goes down. */
+    val isConnected: Boolean get() = connected
 
     fun connect() {
         if (gatt != null) return
@@ -41,6 +45,7 @@ class DaydreamControllerConnection(
     fun recenter() = writeControl(DaydreamUuids.CONTROL_RECENTER)
 
     fun disconnect() {
+        connected = false
         writeControl(DaydreamUuids.CONTROL_DISCONNECT)
         gatt?.close()
         gatt = null
@@ -103,6 +108,7 @@ class DaydreamControllerConnection(
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> gatt.discoverServices()
                 BluetoothProfile.STATE_DISCONNECTED -> {
+                    connected = false
                     gatt.close()
                     this@DaydreamControllerConnection.gatt = null
                     listener.onDisconnected()
@@ -132,6 +138,7 @@ class DaydreamControllerConnection(
                 }
             }
 
+            connected = true
             listener.onConnected()
         }
 

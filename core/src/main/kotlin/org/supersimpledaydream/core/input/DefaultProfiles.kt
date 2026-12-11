@@ -17,7 +17,8 @@ object DefaultProfiles {
             stickY = VirtualAction.RIGHT_STICK_Y,
             trigger = VirtualAction.RIGHT_TRIGGER,
             grip = VirtualAction.RIGHT_GRIP,
-            menu = VirtualAction.RIGHT_MENU,
+            aButton = VirtualAction.RIGHT_A,
+            bButton = VirtualAction.RIGHT_B,
             system = VirtualAction.RIGHT_SYSTEM,
         ),
     )
@@ -30,7 +31,8 @@ object DefaultProfiles {
             stickY = VirtualAction.LEFT_STICK_Y,
             trigger = VirtualAction.LEFT_TRIGGER,
             grip = VirtualAction.LEFT_GRIP,
-            menu = VirtualAction.LEFT_MENU,
+            aButton = VirtualAction.LEFT_A,
+            bButton = VirtualAction.LEFT_B,
             system = VirtualAction.LEFT_SYSTEM,
         ) + daydreamHand(
             slot = DeviceSlot.RIGHT,
@@ -38,7 +40,8 @@ object DefaultProfiles {
             stickY = VirtualAction.RIGHT_STICK_Y,
             trigger = VirtualAction.RIGHT_TRIGGER,
             grip = VirtualAction.RIGHT_GRIP,
-            menu = VirtualAction.RIGHT_MENU,
+            aButton = VirtualAction.RIGHT_A,
+            bButton = VirtualAction.RIGHT_B,
             system = VirtualAction.RIGHT_SYSTEM,
         ),
     )
@@ -64,20 +67,27 @@ object DefaultProfiles {
         },
     )
 
+    /**
+     * Matches the runtime's default remap: touchpad is trigger and stick,
+     * volume down is grab, volume up is A (right) / X (left), the circle
+     * button is B (right) / Y (left), home is the system button.
+     */
     private fun daydreamHand(
         slot: DeviceSlot,
         stickX: VirtualAction,
         stickY: VirtualAction,
         trigger: VirtualAction,
         grip: VirtualAction,
-        menu: VirtualAction,
+        aButton: VirtualAction,
+        bButton: VirtualAction,
         system: VirtualAction,
     ): Map<PhysicalInput, Binding> = buildMap {
         put(PhysicalInput.Axis(slot, AxisControl.TOUCHPAD_X), Binding(stickX, deadzone = STICK_DEADZONE))
         put(PhysicalInput.Axis(slot, AxisControl.TOUCHPAD_Y), Binding(stickY, invert = true, deadzone = STICK_DEADZONE))
         put(PhysicalInput.Button(slot, ButtonControl.TOUCHPAD_CLICK), Binding(trigger))
-        put(PhysicalInput.Button(slot, ButtonControl.APP), Binding(grip))
-        put(PhysicalInput.Button(slot, ButtonControl.HOME), Binding(menu))
-        put(PhysicalInput.Button(slot, ButtonControl.VOLUME_UP), Binding(system))
+        put(PhysicalInput.Button(slot, ButtonControl.VOLUME_DOWN), Binding(grip))
+        put(PhysicalInput.Button(slot, ButtonControl.VOLUME_UP), Binding(aButton))
+        put(PhysicalInput.Button(slot, ButtonControl.APP), Binding(bButton))
+        put(PhysicalInput.Button(slot, ButtonControl.HOME), Binding(system))
     }
 }

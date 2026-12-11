@@ -13,6 +13,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelUuid
 import android.util.Log
 import org.supersimpledaydream.core.daydream.DaydreamPacket
@@ -50,20 +52,27 @@ class DaydreamControllerManager(
     private val suppressed = LinkedHashSet<String>()
     private var scanning = false
     private var bondReceiverRegistered = false
+    private var adapterReceiverRegistered = false
+
+    /** Reconnect backoff state per controller address. */
+    private val reconnectAttempts = HashMap<String, Int>()
+    private val pendingReconnects = HashMap<String, Runnable>()
 
     fun start() {
         val adapter = adapter ?: return
         if (!adapter.isEnabled) {
             Log.w(TAG, "Bluetooth is disabled")
-            return
         }
         registerBondReceiver()
+        registerAdapterReceiver()
         startScan()
     }
 
     fun stop() {
+        cancelAllReconnects()
         stopScan()
         unregisterBondReceiver()
+        unregisterAdapterReceiver()
         connections.values.toList().forEach { it.disconnect() }
         connections.clear()
     }
@@ -147,11 +156,90 @@ class DaydreamControllerManager(
     }
 
     private fun connectionListener(address: String) = object : DaydreamControllerConnection.Listener {
-        override fun onConnected() = updateState(address) { it.copy(connected = true) }
-        override fun onDisconnected() = updateState(address) { it.copy(connected = false) }
+        override fun onConnected() {
+            reconnectAttempts.remove(address)
+            cancelReconnect(address)
+            updateState(address) { it.copy(connected = true) }
+        }
+
+        override fun onDisconnected() {
+            updateState(address) { it.copy(connected = false) }
+            if (address in suppressed) return
+            // Controllers sleep when idle and drop without warning; keep
+            // trying forever with a capped backoff, and let the scan catch
+            // the controller again once it wakes up and advertises.
+            scheduleReconnect(address)
+            startScan()
+        }
+
         override fun onPacket(packet: DaydreamPacket) = updateState(address) { it.copy(packet = packet) }
         override fun onBatteryMillivolts(millivolts: Int) =
             updateState(address) { it.copy(batteryMillivolts = millivolts) }
+    }
+
+    private fun scheduleReconnect(address: String) {
+        cancelReconnect(address)
+        val attempt = reconnectAttempts.getOrDefault(address, 0)
+        reconnectAttempts[address] = attempt + 1
+        val delayMillis = (1000L shl attempt.coerceAtMost(5)).coerceAtMost(MAX_RECONNECT_DELAY_MILLIS)
+        Log.i(TAG, "Reconnecting to $address in ${delayMillis}ms (attempt ${attempt + 1})")
+        val runnable = Runnable { tryReconnect(address) }
+        pendingReconnects[address] = runnable
+        mainHandler.postDelayed(runnable, delayMillis)
+    }
+
+    private fun cancelReconnect(address: String) {
+        pendingReconnects.remove(address)?.let { mainHandler.removeCallbacks(it) }
+    }
+
+    private fun cancelAllReconnects() {
+        pendingReconnects.values.forEach { mainHandler.removeCallbacks(it) }
+        pendingReconnects.clear()
+        reconnectAttempts.clear()
+    }
+
+    private fun tryReconnect(address: String) {
+        pendingReconnects.remove(address)
+        if (address in suppressed) return
+        val connection = connections[address]
+        if (connection == null || connection.isConnected) return
+        if (adapter?.isEnabled != true) {
+            // The adapter state receiver restarts everything when
+            // Bluetooth comes back.
+            return
+        }
+        connection.connect()
+    }
+
+    private fun registerAdapterReceiver() {
+        if (adapterReceiverRegistered) return
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(adapterReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            context.registerReceiver(adapterReceiver, filter)
+        }
+        adapterReceiverRegistered = true
+    }
+
+    private fun unregisterAdapterReceiver() {
+        if (!adapterReceiverRegistered) return
+        context.unregisterReceiver(adapterReceiver)
+        adapterReceiverRegistered = false
+    }
+
+    private val adapterReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_ON -> {
+                    cancelAllReconnects()
+                    connections.keys.toList().forEach { scheduleReconnect(it) }
+                    startScan()
+                }
+                BluetoothAdapter.STATE_OFF -> cancelAllReconnects()
+            }
+        }
     }
 
     private fun nextHand(): Hand = when {
@@ -203,5 +291,7 @@ class DaydreamControllerManager(
     companion object {
         private const val TAG = "DaydreamManager"
         private const val MAX_CONTROLLERS = 2
+        private const val MAX_RECONNECT_DELAY_MILLIS = 30_000L
+        private val mainHandler = Handler(Looper.getMainLooper())
     }
 }

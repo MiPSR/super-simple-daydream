@@ -134,10 +134,26 @@ private fun defaultProfilesAreComplete() {
     )
 
     val dual = DefaultProfiles.dualDaydream.bindings
-    assertTrue(dual.size == 12, "dual profile has six bindings per hand, got ${dual.size}")
+    assertTrue(dual.size == 14, "dual profile has seven bindings per hand, got ${dual.size}")
     assertTrue(
-        dual[PhysicalInput.Button(DeviceSlot.LEFT, ButtonControl.APP)]?.target == VirtualAction.LEFT_GRIP,
-        "left app button maps to grip",
+        dual[PhysicalInput.Button(DeviceSlot.LEFT, ButtonControl.VOLUME_DOWN)]?.target == VirtualAction.LEFT_GRIP,
+        "left volume down maps to grip",
+    )
+    assertTrue(
+        dual[PhysicalInput.Button(DeviceSlot.LEFT, ButtonControl.VOLUME_UP)]?.target == VirtualAction.LEFT_A,
+        "left volume up maps to the left A/X button",
+    )
+    assertTrue(
+        dual[PhysicalInput.Button(DeviceSlot.RIGHT, ButtonControl.VOLUME_UP)]?.target == VirtualAction.RIGHT_A,
+        "right volume up maps to A",
+    )
+    assertTrue(
+        dual[PhysicalInput.Button(DeviceSlot.LEFT, ButtonControl.APP)]?.target == VirtualAction.LEFT_B,
+        "left circle button maps to the left B/Y button",
+    )
+    assertTrue(
+        dual[PhysicalInput.Button(DeviceSlot.RIGHT, ButtonControl.APP)]?.target == VirtualAction.RIGHT_B,
+        "right circle button maps to B",
     )
 
     val xbox = DefaultProfiles.xbox.bindings

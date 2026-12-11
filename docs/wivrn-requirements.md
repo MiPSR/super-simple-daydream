@@ -64,6 +64,16 @@ otherwise:
 - The client turns OpenXR actions into `wivrn::device_id` values and sends them
   to the server (`client/scenes/stream_actions.cpp`).
 - Gamepads use `/user/gamepad/...` paths and are forwarded to the PC.
+- Default button remap (mirrored per hand):
+
+  | Daydream button | OpenXR mapping |
+  |---|---|
+  | Touchpad click | `trigger/value` |
+  | Touchpad x/y | `thumbstick/x`, `thumbstick/y` |
+  | Volume down | `squeeze/value` (grab) |
+  | Volume up | `a/click` (right) / `x/click` (left) |
+  | Circle/app | `b/click` (right) / `y/click` (left), plus `menu/click` on the left |
+  | Bar/home | `system/click` |
 
 ## Android manifest
 
