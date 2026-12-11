@@ -42,7 +42,7 @@ private fun roundTrip() {
             distortionK2 = 0.05f,
         ),
         tracking = TrackingPreferences(lockState = LockState.POSITION, recenterOnStart = false),
-        input = InputPreferences(userHeightCm = 183f),
+        input = InputPreferences(userHeightCm = 183f, controllerHeightOffsetCm = 12f),
         mappings = AppSettings.DEFAULT_MAPPINGS + (DeviceSlot.RIGHT to "singleDaydreamRight"),
         hands = mapOf("AA:BB:CC:DD:EE:FF" to DeviceSlot.LEFT),
     )
@@ -61,6 +61,7 @@ private fun invalidValuesFallBack() {
             AppSettings.KEY_LOCK_STATE to "NOPE",
             AppSettings.KEY_DISTORTION_K1 to "9",
             AppSettings.KEY_USER_HEIGHT to "999",
+            AppSettings.KEY_CONTROLLER_HEIGHT to "-999",
         ),
     )
     assertClose(1f, restored.display.horizontalUsage, "invalid float keeps default")
@@ -68,6 +69,7 @@ private fun invalidValuesFallBack() {
     assertClose(0f, restored.display.ipdMeters, "IPD clamped")
     assertClose(0.6f, restored.display.distortionK1, "distortion clamped")
     assertClose(220f, restored.input.userHeightCm, "height clamped")
+    assertClose(-100f, restored.input.controllerHeightOffsetCm, "controller height clamped")
     assertTrue(restored.display.requestedRefreshRateHz == null, "zero rate is no request")
     assertTrue(restored.tracking.lockState == LockState.UNLOCKED, "unknown lock falls back")
 }

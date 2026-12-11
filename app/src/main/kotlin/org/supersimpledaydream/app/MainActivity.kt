@@ -122,6 +122,18 @@ class MainActivity : Activity() {
             },
             format = { value -> "${value.roundToInt()} cm" },
         )
+        addSlider(
+            root = root,
+            title = "Controller height offset",
+            initial = settings.input.controllerHeightOffsetCm,
+            min = -100f,
+            max = 100f,
+            onChange = { value ->
+                settings = settings.copy(input = settings.input.copy(controllerHeightOffsetCm = value))
+                persist()
+            },
+            format = { value -> "${value.roundToInt()} cm" },
+        )
         root.addView(caption("Recenter and lock live in the VR dock."))
 
         root.addView(sectionTitle("Display"))
@@ -407,6 +419,7 @@ class MainActivity : Activity() {
             NativeRuntime.setLockState(settings.tracking.lockState.ordinal)
             NativeDaydream.setIpd(settings.display.ipdMeters)
             NativeDaydream.setUserHeight(settings.input.userHeightCm)
+            NativeDaydream.setControllerHeight(settings.input.controllerHeightOffsetCm)
         }
     }
 

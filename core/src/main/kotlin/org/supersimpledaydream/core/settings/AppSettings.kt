@@ -23,6 +23,8 @@ data class TrackingPreferences(
 data class InputPreferences(
     /** Used by the 3DOF arm model. */
     val userHeightCm: Float = 177f,
+    /** Extra vertical offset for the controller, in cm. */
+    val controllerHeightOffsetCm: Float = 0f,
 )
 
 /**
@@ -48,6 +50,7 @@ data class AppSettings(
         put(KEY_LOCK_STATE, tracking.lockState.name)
         put(KEY_RECENTER_ON_START, tracking.recenterOnStart.toString())
         put(KEY_USER_HEIGHT, input.userHeightCm.toString())
+        put(KEY_CONTROLLER_HEIGHT, input.controllerHeightOffsetCm.toString())
         mappings.forEach { (slot, name) -> put("$KEY_MAPPING_PREFIX${slot.name}", name) }
         hands.forEach { (address, slot) -> put("$KEY_HAND_PREFIX$address", slot.name) }
     }
@@ -69,6 +72,7 @@ data class AppSettings(
         const val KEY_LOCK_STATE = "tracking.lockState"
         const val KEY_RECENTER_ON_START = "tracking.recenterOnStart"
         const val KEY_USER_HEIGHT = "input.userHeightCm"
+        const val KEY_CONTROLLER_HEIGHT = "input.controllerHeightOffsetCm"
         const val KEY_MAPPING_PREFIX = "mapping."
         const val KEY_HAND_PREFIX = "hand."
 
@@ -104,6 +108,8 @@ data class AppSettings(
                 ),
                 input = InputPreferences(
                     userHeightCm = values.float(KEY_USER_HEIGHT, 177f).coerceIn(100f, 220f),
+                    controllerHeightOffsetCm = values.float(KEY_CONTROLLER_HEIGHT, 0f)
+                        .coerceIn(-100f, 100f),
                 ),
                 mappings = mappings,
                 hands = hands,

@@ -16,6 +16,7 @@ object NativeDaydream {
     private external fun nativeSetRuntimeHand(hand: Int)
     private external fun nativeRecenter()
     private external fun nativeSetUserHeight(meters: Float)
+    private external fun nativeSetControllerHeight(meters: Float)
 
     fun push(packet: ByteArray) {
         if (!ensureLoaded()) return
@@ -40,6 +41,11 @@ object NativeDaydream {
     fun setUserHeight(heightCm: Float) {
         if (!ensureLoaded()) return
         runCatching { nativeSetUserHeight(heightCm / 100f) }
+    }
+
+    fun setControllerHeight(offsetCm: Float) {
+        if (!ensureLoaded()) return
+        runCatching { nativeSetControllerHeight(offsetCm / 100f) }
     }
 
     private fun ensureLoaded(): Boolean {

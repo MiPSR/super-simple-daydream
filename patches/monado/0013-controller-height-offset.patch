@@ -1,0 +1,73 @@
+diff --git a/src/xrt/auxiliary/os/ssd_settings.c b/src/xrt/auxiliary/os/ssd_settings.c
+index 80f3a35..41f30c7 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.c
++++ b/src/xrt/auxiliary/os/ssd_settings.c
+@@ -20,6 +20,7 @@ static float g_yaw_offset = 0.f;
+ static bool g_recenter_request = false;
+ static struct xrt_quat g_head_orientation = {0.f, 0.f, 0.f, 1.f};
+ static float g_user_height = 1.77f;
++static float g_controller_height_offset = 0.f;
+ 
+ float
+ ssd_get_ipd_meters(void)
+@@ -71,6 +72,12 @@ ssd_get_user_height(void)
+ 	return g_user_height;
+ }
+ 
++float
++ssd_get_controller_height_offset(void)
++{
++	return g_controller_height_offset;
++}
++
+ #ifdef __ANDROID__
+ JNIEXPORT void JNICALL
+ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetRuntimeIpd( //
+@@ -120,4 +127,17 @@ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetUserHeight( //
+ 		g_user_height = meters;
+ 	}
+ }
++
++JNIEXPORT void JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetControllerHeight( //
++    JNIEnv *env,                                                                //
++    jobject thiz,                                                               //
++    jfloat meters)                                                              //
++{
++	(void)env;
++	(void)thiz;
++	if (meters >= -1.0f && meters <= 1.0f) {
++		g_controller_height_offset = meters;
++	}
++}
+ #endif
+diff --git a/src/xrt/auxiliary/os/ssd_settings.h b/src/xrt/auxiliary/os/ssd_settings.h
+index 4ab0a68..6a12178 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.h
++++ b/src/xrt/auxiliary/os/ssd_settings.h
+@@ -58,6 +58,12 @@ ssd_get_head_orientation(struct xrt_quat *out_orientation);
+ float
+ ssd_get_user_height(void);
+ 
++/*!
++ * Extra controller height offset in meters.
++ */
++float
++ssd_get_controller_height_offset(void);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index eeba82e..fc28ae2 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -293,7 +293,7 @@ daydream_get_fusion_pose(struct daydream_device *daydream,
+ 
+ 	// A 177 cm person: navel about 60 cm below the eyes, two hand lengths
+ 	// forward, half a torso to the side.
+-	struct xrt_vec3 local = {0.18f * side, -0.34f * height, -0.35f};
++	struct xrt_vec3 local = {0.18f * side, -0.34f * height + ssd_get_controller_height_offset(), -0.35f};
+ 	struct xrt_vec3 offset = local;
+ 	math_quat_rotate_vec3(&head_yaw, &local, &offset);
+ 	out_relation->pose.position = offset;

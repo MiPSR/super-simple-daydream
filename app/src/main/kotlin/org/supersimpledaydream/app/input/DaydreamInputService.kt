@@ -61,6 +61,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
             val stored = SettingsRepository(this).load()
             NativeDaydream.setIpd(stored.display.ipdMeters)
             NativeDaydream.setUserHeight(stored.input.userHeightCm)
+            NativeDaydream.setControllerHeight(stored.input.controllerHeightOffsetCm)
         } else {
             notificationManager.notify(
                 NOTIFICATION_ID,
