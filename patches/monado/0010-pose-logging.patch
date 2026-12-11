@@ -1,0 +1,52 @@
+diff --git a/src/xrt/drivers/android/android_sensors.c b/src/xrt/drivers/android/android_sensors.c
+index 76cdbbd..f2da24c 100644
+--- a/src/xrt/drivers/android/android_sensors.c
++++ b/src/xrt/drivers/android/android_sensors.c
+@@ -340,6 +340,19 @@ android_device_get_tracked_pose(struct xrt_device *xdev,
+ 
+ 	new_relation.pose.orientation = orientation;
+ 
++	{
++		static uint64_t last_log_ns;
++		uint64_t now_ns = os_monotonic_get_ns();
++		if (now_ns - last_log_ns > 1000000000ull) {
++			last_log_ns = now_ns;
++			U_LOG_W("SSD head quat=(%f %f %f %f)",
++			        new_relation.pose.orientation.x,
++			        new_relation.pose.orientation.y,
++			        new_relation.pose.orientation.z,
++			        new_relation.pose.orientation.w);
++		}
++	}
++
+ 	//! @todo assuming that orientation is actually currently tracked.
+ 	new_relation.relation_flags = (enum xrt_space_relation_flags)(XRT_SPACE_RELATION_ORIENTATION_VALID_BIT |
+ 	                                                              XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT |
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index e9ffdc4..14ab5d2 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -275,6 +275,23 @@ daydream_get_fusion_pose(struct daydream_device *daydream,
+ 	}
+ 	out_relation->pose.orientation = orientation;
+ 
++	{
++		static uint64_t last_log_ns;
++		uint64_t now_ns = os_monotonic_get_ns();
++		if (now_ns - last_log_ns > 1000000000ull) {
++			last_log_ns = now_ns;
++			DAYDREAM_WARN(daydream,
++			              "SSD controller pos=(%f %f %f) quat=(%f %f %f %f)",
++			              out_relation->pose.position.x,
++			              out_relation->pose.position.y,
++			              out_relation->pose.position.z,
++			              out_relation->pose.orientation.x,
++			              out_relation->pose.orientation.y,
++			              out_relation->pose.orientation.z,
++			              out_relation->pose.orientation.w);
++		}
++	}
++
+ 	// The controller is 3DOF, but OpenXR apps expect a usable aim ray. The
+ 	// stage origin is at the head in 3DOF, so keep the controller slightly
+ 	// below eye level and to the side selected in the app.
