@@ -35,6 +35,11 @@ class DebugReceiver : BroadcastReceiver() {
                     .setAction(intent.getStringExtra(EXTRA_OVERLAY_ACTION) ?: DaydreamInputService.ACTION_OVERLAY_START)
                 context.startForegroundService(service)
             }
+            ACTION_SCREENSHOT -> {
+                // Compositor-side only; the real combo path also saves a
+                // PNG through the input service.
+                NativeDaydream.requestScreenshot()
+            }
         }
     }
 
@@ -45,5 +50,6 @@ class DebugReceiver : BroadcastReceiver() {
         const val EXTRA_ENABLED = "enabled"
         const val ACTION_OVERLAY = "org.supersimpledaydream.app.DEBUG_OVERLAY"
         const val EXTRA_OVERLAY_ACTION = "overlayAction"
+        const val ACTION_SCREENSHOT = "org.supersimpledaydream.app.DEBUG_SCREENSHOT"
     }
 }

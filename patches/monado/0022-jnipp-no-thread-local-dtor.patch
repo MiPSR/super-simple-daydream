@@ -1,0 +1,25 @@
+diff --git a/src/external/jnipp/jnipp.cpp b/src/external/jnipp/jnipp.cpp
+index a6c656a..b1dcbaf 100644
+--- a/src/external/jnipp/jnipp.cpp
++++ b/src/external/jnipp/jnipp.cpp
+@@ -161,8 +161,18 @@ namespace jni
+ 
+     static ScopedEnv &scopedEnvInstance() noexcept
+     {
+-        static thread_local ScopedEnv env;
+-        return env;
++        /*
++         * Super Simple Daydream: never destroy this object.
++         *
++         * The OpenXR loader dlclose()s the runtime library when the last
++         * instance goes away; a thread_local destructor would then be
++         * called from __cxa_thread_finalize at process exit with its
++         * code already unmapped, crashing the client app (seen with
++         * WiVRn exiting). Leaking the tiny per-thread object is safe:
++         * the process is on its way out anyway.
++         */
++        static thread_local ScopedEnv *env = new ScopedEnv();
++        return *env;
+     }
+ 
+     // may return nullptr, beware!

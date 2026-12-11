@@ -5,22 +5,26 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import android.widget.Toast
 import org.supersimpledaydream.app.input.DaydreamControllerManager.ControllerState
 import org.supersimpledaydream.app.overlay.OverlayController
-import org.supersimpledaydream.app.screenshot.ScreenshotBridge
 import org.supersimpledaydream.app.settings.SettingsRepository
 import org.supersimpledaydream.app.shell.VrShellActivity
 import org.supersimpledaydream.core.daydream.DaydreamPacket
 import org.supersimpledaydream.core.input.DeviceSlot
+import java.io.File
+import java.nio.ByteBuffer
 
 /**
  * Keeps the Daydream BLE connections alive while other apps (WiVRn, games)
@@ -65,7 +69,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         notificationManager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Daydream input", NotificationManager.IMPORTANCE_LOW),
         )
-        startForeground(NOTIFICATION_ID, buildNotification("Starting..."), startForegroundTypes())
+        startForeground(NOTIFICATION_ID, buildNotification("Starting..."))
 
         if (hasBluetoothPermissions()) {
             manager = DaydreamControllerManager(this, this).also { it.start() }
@@ -93,10 +97,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
             ACTION_RECONNECT -> intent.getStringExtra(EXTRA_ADDRESS)?.let { manager?.reconnect(it) }
             ACTION_OVERLAY_START -> startOverlay()
             ACTION_OVERLAY_STOP -> stopOverlay()
-            ACTION_ENABLE_SCREENSHOTS -> {
-                val consent = intent.consentExtra()
-                if (consent != null) enableScreenshots(consent)
-            }
+            ACTION_OVERLAY_TOGGLE -> toggleOverlayVisibility()
             ACTION_ASSIGN_HAND -> {
                 val address = intent.getStringExtra(EXTRA_ADDRESS)
                 val handName = intent.getStringExtra(EXTRA_HAND)
@@ -112,11 +113,12 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     }
 
     private fun startOverlay() {
-        if (overlay != null) return
-        runCatching {
-            overlay = OverlayController(this).also { it.start() }
-            dockVisible = false
-        }.onFailure { Log.w(TAG, "Cannot start the dock overlay", it) }
+        if (overlay == null) {
+            runCatching {
+                overlay = OverlayController(this).also { it.start() }
+                dockVisible = false
+            }.onFailure { Log.w(TAG, "Cannot start the dock overlay", it) }
+        }
     }
 
     private fun stopOverlay() {
@@ -125,45 +127,16 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         dockVisible = false
     }
 
-    private fun enableScreenshots(consent: Intent) {
-        runCatching {
-            // Android 14+ requires the mediaProjection foreground type to
-            // be active before the projection can be created.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    buildNotification(lastNotificationText ?: "Starting..."),
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
-                )
-            }
-            ScreenshotBridge.enable(this, consent)
-        }.onFailure { Log.w(TAG, "Cannot enable screenshots", it) }
+    private fun toggleOverlayVisibility() {
+        overlay?.let {
+            dockVisible = !dockVisible
+            it.setVisible(dockVisible)
+            Log.i(TAG, "Dock overlay ${if (dockVisible) "shown" else "hidden"}")
+        }
     }
-
-    /**
-     * The service lists mediaProjection in its manifest for the
-     * screenshot pipeline, but that type may only be active once the
-     * consent is in hand; start with the connected device type alone.
-     */
-    private fun startForegroundTypes(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        } else {
-            0
-        }
-
-    @Suppress("DEPRECATION")
-    private fun Intent.consentExtra(): Intent? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            getParcelableExtra(EXTRA_CONSENT, Intent::class.java)
-        } else {
-            getParcelableExtra(EXTRA_CONSENT)
-        }
 
     override fun onDestroy() {
         stopOverlay()
-        ScreenshotBridge.shutdown()
         manager?.stop()
         manager = null
         super.onDestroy()
@@ -256,17 +229,68 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
             screenshotComboConsumed = true
             homeHoldConsumed = true
             holdHandler.removeCallbacks(holdRunnable)
-            if (!ScreenshotBridge.isReady()) {
-                mainHandler.post { toast("Enable screenshots in the app settings first") }
-            } else {
-                ScreenshotBridge.captureAsync(this) { path ->
-                    mainHandler.post { toast(if (path != null) "Screenshot: $path" else "Screenshot failed") }
-                }
-            }
+            takeScreenshot()
         }
         if (lastVolumeUpStable >= DEBOUNCE_PACKETS && !volumeUp) {
             screenshotComboConsumed = false
         }
+    }
+
+    /**
+     * Home + volume up: our own compositor dumps the composed frame and
+     * we turn it into a PNG in the gallery.
+     */
+    private fun takeScreenshot() {
+        NativeDaydream.requestScreenshot()
+        mainHandler.removeCallbacks(screenshotPollRunnable)
+        mainHandler.postDelayed(screenshotPollRunnable, SCREENSHOT_POLL_MILLIS)
+    }
+
+    private val screenshotPollRunnable = object : Runnable {
+        private var attempts = 0
+
+        override fun run() {
+            val result = NativeDaydream.pollScreenshot()
+            if (result == null) {
+                if (++attempts >= SCREENSHOT_POLL_ATTEMPTS) {
+                    toast("Screenshot failed")
+                } else {
+                    mainHandler.postDelayed(this, SCREENSHOT_POLL_MILLIS)
+                }
+                return
+            }
+            attempts = 0
+            val (width, height) = result.split("x").mapNotNull { it.toIntOrNull() }
+            if (width <= 0 || height <= 0) {
+                toast("Screenshot failed")
+                return
+            }
+            val raw = File(filesDir, SCREENSHOT_FILE)
+            val saved = runCatching { saveScreenshotPng(raw, width, height) }.getOrNull()
+            if (saved == null) {
+                toast("Screenshot failed")
+                return
+            }
+            toast("Screenshot: $saved")
+        }
+    }
+
+    private fun saveScreenshotPng(raw: File, width: Int, height: Int): String? {
+        val bytes = raw.readBytes()
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
+        val name = "daydream_${System.currentTimeMillis()}.png"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/SuperSimpleDaydream")
+        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        contentResolver.openOutputStream(uri)?.use { stream ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) return null
+        } ?: return null
+        bitmap.recycle()
+        return name
     }
 
     private fun toast(text: String) {
@@ -297,8 +321,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         const val ACTION_ASSIGN_HAND = "org.supersimpledaydream.app.action.ASSIGN_HAND"
         const val ACTION_OVERLAY_START = "org.supersimpledaydream.app.action.OVERLAY_START"
         const val ACTION_OVERLAY_STOP = "org.supersimpledaydream.app.action.OVERLAY_STOP"
-        const val ACTION_ENABLE_SCREENSHOTS = "org.supersimpledaydream.app.action.ENABLE_SCREENSHOTS"
-        const val EXTRA_CONSENT = "consent"
+        const val ACTION_OVERLAY_TOGGLE = "org.supersimpledaydream.app.action.OVERLAY_TOGGLE"
         const val EXTRA_ADDRESS = "org.supersimpledaydream.app.extra.ADDRESS"
         const val EXTRA_HAND = "org.supersimpledaydream.app.extra.HAND"
 
@@ -311,5 +334,10 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
 
         /** Consecutive packets that must agree before a button edge counts. */
         private const val DEBOUNCE_PACKETS = 3
+
+        /** Compositor screenshot polling. */
+        private const val SCREENSHOT_FILE = "ssd_screenshot.rgba"
+        private const val SCREENSHOT_POLL_MILLIS = 150L
+        private const val SCREENSHOT_POLL_ATTEMPTS = 20
     }
 }

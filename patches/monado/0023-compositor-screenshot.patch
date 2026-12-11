@@ -1,0 +1,314 @@
+diff --git a/src/xrt/auxiliary/os/ssd_settings.c b/src/xrt/auxiliary/os/ssd_settings.c
+index b8d87b2..c8fecfa 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.c
++++ b/src/xrt/auxiliary/os/ssd_settings.c
+@@ -25,6 +25,10 @@ static int g_controller_profile = 0;
+ static float g_controller_forward_offset = 0.25f;
+ static float g_controller_side_offset = 0.20f;
+ static bool g_debug_logs = false;
++static bool g_screenshot_request = false;
++static bool g_screenshot_ready = false;
++static int g_screenshot_width = 0;
++static int g_screenshot_height = 0;
+ 
+ float
+ ssd_get_ipd_meters(void)
+@@ -112,6 +116,34 @@ ssd_set_debug_logs(bool enabled)
+ 	g_debug_logs = enabled;
+ }
+ 
++bool
++ssd_take_screenshot_request(void)
++{
++	bool requested = g_screenshot_request;
++	g_screenshot_request = false;
++	return requested;
++}
++
++void
++ssd_screenshot_publish(int width, int height)
++{
++	g_screenshot_width = width;
++	g_screenshot_height = height;
++	g_screenshot_ready = true;
++}
++
++bool
++ssd_screenshot_try_take_result(int *out_width, int *out_height)
++{
++	if (!g_screenshot_ready) {
++		return false;
++	}
++	g_screenshot_ready = false;
++	*out_width = g_screenshot_width;
++	*out_height = g_screenshot_height;
++	return true;
++}
++
+ #ifdef __ANDROID__
+ JNIEXPORT void JNICALL
+ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetRuntimeIpd( //
+@@ -224,4 +256,26 @@ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetDebugLogs( //
+ 	(void)thiz;
+ 	g_debug_logs = enabled;
+ }
++
++JNIEXPORT void JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativeRequestScreenshot(JNIEnv *env, jobject thiz)
++{
++	(void)env;
++	(void)thiz;
++	g_screenshot_request = true;
++}
++
++JNIEXPORT jstring JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativePollScreenshot(JNIEnv *env, jobject thiz)
++{
++	(void)thiz;
++	int width = 0;
++	int height = 0;
++	if (!ssd_screenshot_try_take_result(&width, &height)) {
++		return NULL;
++	}
++	char text[32];
++	snprintf(text, sizeof(text), "%dx%d", width, height);
++	return (*env)->NewStringUTF(env, text);
++}
+ #endif
+diff --git a/src/xrt/auxiliary/os/ssd_settings.h b/src/xrt/auxiliary/os/ssd_settings.h
+index 59af27d..73b46ae 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.h
++++ b/src/xrt/auxiliary/os/ssd_settings.h
+@@ -97,6 +97,22 @@ ssd_get_debug_logs(void);
+ void
+ ssd_set_debug_logs(bool enabled);
+ 
++/*!
++ * Screenshot flow, all inside the app process (the input service and
++ * the compositor share it): the app sets the request, the compositor
++ * consumes it at the next frame, dumps the composed RGBA image to the
++ * app's files dir and publishes the result. No MediaProjection, no
++ * consent, no display mirroring.
++ */
++bool
++ssd_take_screenshot_request(void);
++
++void
++ssd_screenshot_publish(int width, int height);
++
++bool
++ssd_screenshot_try_take_result(int *out_width, int *out_height);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/xrt/compositor/main/comp_renderer.c b/src/xrt/compositor/main/comp_renderer.c
+index 16c16fd..a4ac73d 100644
+--- a/src/xrt/compositor/main/comp_renderer.c
++++ b/src/xrt/compositor/main/comp_renderer.c
+@@ -37,6 +37,8 @@
+ #include "main/comp_frame.h"
+ #include "main/comp_mirror_to_debug_gui.h"
+ 
++#include "os/ssd_settings.h"
++
+ #ifdef XRT_FEATURE_WINDOW_PEEK
+ #include "main/comp_window_peek.h"
+ #endif
+@@ -44,6 +46,7 @@
+ #include "vk/vk_helpers.h"
+ #include "vk/vk_cmd.h"
+ #include "vk/vk_image_readback_to_xf_pool.h"
++#include "vk/vk_image_readback_to_xf_pool.h"
+ 
+ #include <string.h>
+ #include <stdlib.h>
+@@ -1039,6 +1042,179 @@ dispatch_compute(struct comp_renderer *r,
+  *
+  */
+ 
++/*!
++ * Super Simple Daydream: dump the composed frame when the app asks for
++ * a screenshot. The request and the handoff both go through the
++ * ssd_settings globals shared by the input service and the compositor
++ * inside the app process; the image is written raw (RGBA) to the app's
++ * files dir and the app turns it into a PNG.
++ */
++static void
++ssd_maybe_capture_screenshot(struct comp_renderer *r)
++{
++	if (!ssd_take_screenshot_request()) {
++		return;
++	}
++
++	struct comp_compositor *c = r->c;
++	struct vk_bundle *vk = &c->base.vk;
++	VkImage src = c->target->images[r->acquired_buffer].handle;
++	uint32_t width = c->target->width;
++	uint32_t height = c->target->height;
++	VkResult res = VK_SUCCESS;
++
++	static struct vk_image_readback_to_xf_pool *pool = NULL;
++	if (pool == NULL) {
++		VkExtent2D extent = {width, height};
++		vk_image_readback_to_xf_pool_create( //
++		    vk,                              // vk_bundle
++		    extent,                          // extent
++		    &pool,                           // out_pool
++		    XRT_FORMAT_R8G8B8X8,             // xrt_format
++		    VK_FORMAT_R8G8B8A8_UNORM);      // vk_format
++	}
++
++	struct vk_image_readback_to_xf *wrap = NULL;
++	if (!vk_image_readback_to_xf_pool_get_unused_frame(vk, pool, &wrap)) {
++		COMP_ERROR(c, "screenshot: no free readback frame");
++		return;
++	}
++
++	VkImageSubresourceRange range = {
++	    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
++	    .baseMipLevel = 0,
++	    .levelCount = 1,
++	    .baseArrayLayer = 0,
++	    .layerCount = 1,
++	};
++
++	VkImageBlit blit = {
++	    .srcSubresource =
++	        {
++	            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
++	            .mipLevel = 0,
++	            .baseArrayLayer = 0,
++	            .layerCount = 1,
++	        },
++	    .srcOffsets[0] = {0, 0, 0},
++	    .srcOffsets[1] = {(int32_t)width, (int32_t)height, 1},
++	    .dstSubresource =
++	        {
++	            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
++	            .mipLevel = 0,
++	            .baseArrayLayer = 0,
++	            .layerCount = 1,
++	        },
++	    .dstOffsets[0] = {0, 0, 0},
++	    .dstOffsets[1] = {(int32_t)width, (int32_t)height, 1},
++	};
++
++	struct vk_cmd_pool cmd_pool;
++	res = vk_cmd_pool_init(vk, &cmd_pool, VK_COMMAND_POOL_CREATE_TRANSIENT_BIT);
++	if (res != VK_SUCCESS) {
++		COMP_ERROR(c, "screenshot: vk_cmd_pool_init: %s", vk_result_string(res));
++		goto release_frame;
++	}
++
++	vk_cmd_pool_lock(&cmd_pool);
++	{
++		VkCommandBuffer cmd = VK_NULL_HANDLE;
++		res = vk_cmd_pool_create_and_begin_cmd_buffer_locked(vk, &cmd_pool, 0, &cmd);
++		if (res != VK_SUCCESS) {
++			vk_cmd_pool_unlock(&cmd_pool);
++			vk_cmd_pool_destroy(vk, &cmd_pool);
++			COMP_ERROR(c, "screenshot: cannot create cmd buffer: %s", vk_result_string(res));
++			goto release_frame;
++		}
++
++		// Barrier to make source a source, mirrors the window peek path.
++		vk_cmd_image_barrier_locked(                       //
++		    vk,                                            // vk_bundle
++		    cmd,                                           // cmdbuffer
++		    src,                                           // image
++		    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,          // srcAccessMask
++		    VK_ACCESS_TRANSFER_READ_BIT,                   // dstAccessMask
++		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,      // oldImageLayout
++		    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,          // newImageLayout
++		    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, // srcStageMask
++		    VK_PIPELINE_STAGE_TRANSFER_BIT,                // dstStageMask
++		    range);                                        // subresourceRange
++
++		// Barrier to make destination a destination.
++		vk_cmd_image_barrier_locked(              //
++		    vk,                                   // vk_bundle
++		    cmd,                                  // cmdbuffer
++		    wrap->image,                          // image
++		    0,                                    // srcAccessMask
++		    VK_ACCESS_TRANSFER_WRITE_BIT,         // dstAccessMask
++		    VK_IMAGE_LAYOUT_UNDEFINED,            // oldImageLayout
++		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, // newImageLayout
++		    VK_PIPELINE_STAGE_TRANSFER_BIT,       // srcStageMask
++		    VK_PIPELINE_STAGE_TRANSFER_BIT,       // dstStageMask
++		    range);                               // subresourceRange
++
++		vk->vkCmdBlitImage(                          //
++		    cmd,                                     // commandBuffer
++		    src,                                     // srcImage
++		    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,   // srcImageLayout
++		    wrap->image,                             // dstImage
++		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,   // dstImageLayout
++		    1,                                       // regionCount
++		    &blit,                                   // pRegions
++		    VK_FILTER_NEAREST);                      // filter
++
++		// Make the readback image host readable.
++		vk_cmd_image_barrier_locked(              //
++		    vk,                                   // vk_bundle
++		    cmd,                                  // cmdbuffer
++		    wrap->image,                          // image
++		    VK_ACCESS_TRANSFER_WRITE_BIT,         // srcAccessMask
++		    VK_ACCESS_HOST_READ_BIT,              // dstAccessMask
++		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, // oldImageLayout
++		    VK_IMAGE_LAYOUT_GENERAL,              // newImageLayout
++		    VK_PIPELINE_STAGE_TRANSFER_BIT,       // srcStageMask
++		    VK_PIPELINE_STAGE_HOST_BIT,           // dstStageMask
++		    range);                               // subresourceRange
++
++		// Restore the source layout for the present path.
++		vk_cmd_image_barrier_locked(                  //
++		    vk,                                       // vk_bundle
++		    cmd,                                      // cmdbuffer
++		    src,                                      // image
++		    VK_ACCESS_TRANSFER_READ_BIT,              // srcAccessMask
++		    0,                                        // dstAccessMask
++		    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,    // oldImageLayout
++		    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, // newImageLayout
++		    VK_PIPELINE_STAGE_TRANSFER_BIT,           // srcStageMask
++		    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,        // dstStageMask
++		    range);                                   // subresourceRange
++
++		res = vk_cmd_pool_end_submit_wait_and_free_cmd_buffer_locked(vk, &cmd_pool, cmd);
++	}
++	vk_cmd_pool_unlock(&cmd_pool);
++	vk_cmd_pool_destroy(vk, &cmd_pool);
++
++	if (res != VK_SUCCESS) {
++		COMP_ERROR(c, "screenshot: submit failed: %s", vk_result_string(res));
++		goto release_frame;
++	}
++
++	{
++		FILE *f = fopen("/data/data/org.supersimpledaydream.app/files/ssd_screenshot.rgba", "wb");
++		if (f == NULL) {
++			COMP_ERROR(c, "screenshot: cannot open the dump file");
++			goto release_frame;
++		}
++		fwrite(wrap->base_frame.data, 1, wrap->base_frame.size, f);
++		fclose(f);
++		ssd_screenshot_publish(width, height);
++		COMP_DEBUG(c, "screenshot: dumped %ux%u", width, height);
++	}
++
++release_frame:
++	xrt_frame_reference((struct xrt_frame **)&wrap->base_frame, NULL);
++}
++
+ XRT_CHECK_RESULT xrt_result_t
+ comp_renderer_draw(struct comp_renderer *r)
+ {
+@@ -1148,6 +1324,8 @@ comp_renderer_draw(struct comp_renderer *r)
+ 	}
+ #endif
+ 
++	ssd_maybe_capture_screenshot(r);
++
+ 	renderer_present_swapchain_image(r, c->frame.rendering.desired_present_time_ns,
+ 	                                 c->frame.rendering.present_slop_ns);
+ 

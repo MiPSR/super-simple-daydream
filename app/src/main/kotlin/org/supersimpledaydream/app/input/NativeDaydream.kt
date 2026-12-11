@@ -77,6 +77,25 @@ object NativeDaydream {
         runCatching { nativeSetDebugLogs(enabled) }
     }
 
+    /**
+     * Asks our own compositor to dump the next composed frame. The raw
+     * RGBA image lands in the app's files dir; poll [pollScreenshot]
+     * for the result.
+     */
+    fun requestScreenshot() {
+        if (!ensureLoaded()) return
+        runCatching { nativeRequestScreenshot() }
+    }
+
+    /** Returns "WxH" once the dump is ready, or null. */
+    fun pollScreenshot(): String? {
+        if (!ensureLoaded()) return null
+        return runCatching { nativePollScreenshot() }.getOrNull()
+    }
+
+    private external fun nativeRequestScreenshot()
+    private external fun nativePollScreenshot(): String?
+
     private fun ensureLoaded(): Boolean {
         if (!loaded) {
             loaded = runCatching {

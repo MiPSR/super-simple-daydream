@@ -801,9 +801,20 @@ handle_events(void)
 			switch (changed->state) {
 			case XR_SESSION_STATE_READY:
 				if (!g_state.session_begun) {
-					fn_xrBeginSession(g_state.session, NULL);
-					g_state.session_begun = true;
-					g_state.session_running = true;
+					XrSessionBeginInfo begin_info = {
+					    .type = XR_TYPE_SESSION_BEGIN_INFO,
+					    .next = NULL,
+					    .primaryViewConfigurationType =
+					        XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+					};
+					XrResult begin_result = fn_xrBeginSession(g_state.session, &begin_info);
+					if (begin_result == XR_SUCCESS) {
+						g_state.session_begun = true;
+						g_state.session_running = true;
+						LOGI("overlay session begun");
+					} else {
+						LOGE("xrBeginSession failed: %d", (int)begin_result);
+					}
 				}
 				break;
 			case XR_SESSION_STATE_STOPPING:
@@ -925,7 +936,9 @@ frame_loop(void)
 
 		XrFrameWaitInfo wait_info = {.type = XR_TYPE_FRAME_WAIT_INFO, .next = NULL};
 		XrFrameState frame_state = {.type = XR_TYPE_FRAME_STATE};
-		if (fn_xrWaitFrame(g_state.session, &wait_info, &frame_state) != XR_SUCCESS) {
+		XrResult wait_result = fn_xrWaitFrame(g_state.session, &wait_info, &frame_state);
+		if (wait_result != XR_SUCCESS) {
+			LOGE("xrWaitFrame failed: %d", (int)wait_result);
 			usleep(50 * 1000);
 			continue;
 		}
