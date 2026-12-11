@@ -22,10 +22,14 @@ data class TrackingPreferences(
 )
 
 data class InputPreferences(
-    /** Used by the 3DOF arm model. */
+    /** Used by the 3DOF fallback hand position. */
     val userHeightCm: Float = 177f,
     /** Extra vertical offset for the controller, in cm. */
     val controllerHeightOffsetCm: Float = 0f,
+    /** 3DOF fallback: distance in front of the eyes, in cm. */
+    val controllerForwardOffsetCm: Float = 25f,
+    /** 3DOF fallback: distance to the assigned side, in cm. */
+    val controllerSideOffsetCm: Float = 20f,
     /** Interaction profile apps bind first; see [ControllerProfile]. */
     val controllerProfile: ControllerProfile = ControllerProfile.TOUCH,
 )
@@ -54,6 +58,8 @@ data class AppSettings(
         put(KEY_RECENTER_ON_START, tracking.recenterOnStart.toString())
         put(KEY_USER_HEIGHT, input.userHeightCm.toString())
         put(KEY_CONTROLLER_HEIGHT, input.controllerHeightOffsetCm.toString())
+        put(KEY_CONTROLLER_FORWARD, input.controllerForwardOffsetCm.toString())
+        put(KEY_CONTROLLER_SIDE, input.controllerSideOffsetCm.toString())
         put(KEY_CONTROLLER_PROFILE, input.controllerProfile.name)
         mappings.forEach { (slot, name) -> put("$KEY_MAPPING_PREFIX${slot.name}", name) }
         hands.forEach { (address, slot) -> put("$KEY_HAND_PREFIX$address", slot.name) }
@@ -77,6 +83,8 @@ data class AppSettings(
         const val KEY_RECENTER_ON_START = "tracking.recenterOnStart"
         const val KEY_USER_HEIGHT = "input.userHeightCm"
         const val KEY_CONTROLLER_HEIGHT = "input.controllerHeightOffsetCm"
+        const val KEY_CONTROLLER_FORWARD = "input.controllerForwardOffsetCm"
+        const val KEY_CONTROLLER_SIDE = "input.controllerSideOffsetCm"
         const val KEY_CONTROLLER_PROFILE = "input.controllerProfile"
         const val KEY_MAPPING_PREFIX = "mapping."
         const val KEY_HAND_PREFIX = "hand."
@@ -115,6 +123,10 @@ data class AppSettings(
                     userHeightCm = values.float(KEY_USER_HEIGHT, 177f).coerceIn(100f, 220f),
                     controllerHeightOffsetCm = values.float(KEY_CONTROLLER_HEIGHT, 0f)
                         .coerceIn(-100f, 100f),
+                    controllerForwardOffsetCm = values.float(KEY_CONTROLLER_FORWARD, 25f)
+                        .coerceIn(0f, 100f),
+                    controllerSideOffsetCm = values.float(KEY_CONTROLLER_SIDE, 20f)
+                        .coerceIn(0f, 60f),
                     controllerProfile = ControllerProfile.entries
                         .firstOrNull { it.name == values[KEY_CONTROLLER_PROFILE] }
                         ?: ControllerProfile.TOUCH,

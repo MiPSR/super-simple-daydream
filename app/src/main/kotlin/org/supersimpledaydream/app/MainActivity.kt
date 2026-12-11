@@ -135,6 +135,30 @@ class MainActivity : Activity() {
             },
             format = { value -> "${value.roundToInt()} cm" },
         )
+        addSlider(
+            root = root,
+            title = "Controller forward offset",
+            initial = settings.input.controllerForwardOffsetCm,
+            min = 0f,
+            max = 60f,
+            onChange = { value ->
+                settings = settings.copy(input = settings.input.copy(controllerForwardOffsetCm = value))
+                persist()
+            },
+            format = { value -> "${value.roundToInt()} cm in front" },
+        )
+        addSlider(
+            root = root,
+            title = "Controller side offset",
+            initial = settings.input.controllerSideOffsetCm,
+            min = 0f,
+            max = 40f,
+            onChange = { value ->
+                settings = settings.copy(input = settings.input.copy(controllerSideOffsetCm = value))
+                persist()
+            },
+            format = { value -> "${value.roundToInt()} cm aside" },
+        )
         val profileButton = button("", {})
         fun refreshProfileButton() {
             profileButton.text = "Controller type: " +
@@ -443,6 +467,10 @@ class MainActivity : Activity() {
             NativeDaydream.setUserHeight(settings.input.userHeightCm)
             NativeDaydream.setControllerHeight(settings.input.controllerHeightOffsetCm)
             NativeDaydream.setControllerProfile(settings.input.controllerProfile)
+            NativeDaydream.setControllerOffsets(
+                settings.input.controllerForwardOffsetCm,
+                settings.input.controllerSideOffsetCm,
+            )
         }
     }
 

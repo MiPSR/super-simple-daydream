@@ -1,0 +1,114 @@
+diff --git a/src/xrt/state_trackers/oxr/oxr_input.c b/src/xrt/state_trackers/oxr/oxr_input.c
+index 9ccf3f5..5d1a1d5 100644
+--- a/src/xrt/state_trackers/oxr/oxr_input.c
++++ b/src/xrt/state_trackers/oxr/oxr_input.c
+@@ -1172,13 +1172,27 @@ oxr_input_combine_input(struct oxr_session *sess,
+ 			dbg_last_key = act_attached->act_ref->act_key;
+ 			dbg_last_value = dbg_value;
+ 			dbg_last_active = any_active;
+-			U_LOG_W("SSD combine key=%u value=%f active=%d in_count=%zu in0_active=%d in0_ts=%lld",
++			char dbg_sub[8] = "?";
++			if (subaction_path->any) {
++				snprintf(dbg_sub, sizeof(dbg_sub), "any");
++			} else if (subaction_path->user) {
++				snprintf(dbg_sub, sizeof(dbg_sub), "user");
++			} else if (subaction_path->head) {
++				snprintf(dbg_sub, sizeof(dbg_sub), "head");
++			} else if (subaction_path->left) {
++				snprintf(dbg_sub, sizeof(dbg_sub), "left");
++			} else if (subaction_path->right) {
++				snprintf(dbg_sub, sizeof(dbg_sub), "right");
++			} else if (subaction_path->gamepad) {
++				snprintf(dbg_sub, sizeof(dbg_sub), "pad");
++			}
++			U_LOG_W("SSD combine key=%u sub=%s value=%f active=%d in_count=%zu in0_active=%d",
+ 			        act_attached->act_ref->act_key,
++			        dbg_sub,
+ 			        dbg_value,
+ 			        any_active,
+ 			        input_count,
+-			        input_count > 0 ? (int)inputs[0].input->active : -1,
+-			        input_count > 0 ? (long long)inputs[0].input->timestamp : -1);
++			        input_count > 0 ? (int)inputs[0].input->active : -1);
+ 		}
+ 	}
+ 
+@@ -2221,7 +2235,23 @@ oxr_action_get_vector1f(struct oxr_logger *log,
+ 		if (act_key != last_key || data->currentState != last_value) {
+ 			last_key = act_key;
+ 			last_value = data->currentState;
+-			U_LOG_W("SSD vec1 key=%u value=%f active=%d", act_key, data->currentState, data->isActive);
++			U_LOG_W("SSD vec1 key=%u value=%f active=%d "
++			        "[any=%d/%.2f user=%d/%.2f head=%d/%.2f l=%d/%.2f r=%d/%.2f pad=%d/%.2f]",
++			        act_key,
++			        data->currentState,
++			        data->isActive,
++			        act_attached->any_state.active,
++			        act_attached->any_state.value.vec1.x,
++			        act_attached->user.current.active,
++			        act_attached->user.current.value.vec1.x,
++			        act_attached->head.current.active,
++			        act_attached->head.current.value.vec1.x,
++			        act_attached->left.current.active,
++			        act_attached->left.current.value.vec1.x,
++			        act_attached->right.current.active,
++			        act_attached->right.current.value.vec1.x,
++			        act_attached->gamepad.current.active,
++			        act_attached->gamepad.current.value.vec1.x);
+ 		}
+ 	}
+ 
+diff --git a/src/xrt/state_trackers/oxr/oxr_space.c b/src/xrt/state_trackers/oxr/oxr_space.c
+index 65033fc..480040f 100644
+--- a/src/xrt/state_trackers/oxr/oxr_space.c
++++ b/src/xrt/state_trackers/oxr/oxr_space.c
+@@ -26,6 +26,10 @@
+ #include "oxr_conversions.h"
+ #include "oxr_xret.h"
+ 
++#include "os/os_time.h"
++#include "util/u_debug.h"
++#include "util/u_time.h"
++
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -519,6 +523,10 @@ oxr_space_locate(
+ 
+ 		OXR_XRT_POSE_TO_XRPOSEF(XRT_POSE_IDENTITY, location->pose);
+ 
++		if (spc->space_type == OXR_SPACE_TYPE_ACTION) {
++			U_LOG_W("SSD locate INVALID action key=%u base=%d", spc->act_key, (int)baseSpc->space_type);
++		}
++
+ 		if (vel) {
+ 			vel->velocityFlags = 0;
+ 			U_ZERO(&vel->linearVelocity);
+@@ -543,6 +551,27 @@ oxr_space_locate(
+ 	OXR_XRT_POSE_TO_XRPOSEF(result.pose, location->pose);
+ 	location->locationFlags = xrt_to_xr_space_location_flags(result.relation_flags);
+ 
++	// Debug: surface action space locations.
++	if (spc->space_type == OXR_SPACE_TYPE_ACTION) {
++		static uint64_t last_log_ns[64];
++		uint64_t now_ns = os_monotonic_get_ns();
++		uint32_t slot = spc->act_key & 63;
++		if (now_ns - last_log_ns[slot] > 1000000000ull) {
++			last_log_ns[slot] = now_ns;
++			U_LOG_W("SSD locate action key=%u base=%d flags=%x pos=(%f %f %f) quat=(%f %f %f %f)",
++			        spc->act_key,
++			        (int)baseSpc->space_type,
++			        location->locationFlags,
++			        location->pose.position.x,
++			        location->pose.position.y,
++			        location->pose.position.z,
++			        location->pose.orientation.x,
++			        location->pose.orientation.y,
++			        location->pose.orientation.z,
++			        location->pose.orientation.w);
++		}
++	}
++
+ 	if (gaze_sample_time) {
+ 		(void)gaze_sample_time; //! @todo Implement.
+ 	}

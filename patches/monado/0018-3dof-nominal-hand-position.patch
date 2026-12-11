@@ -1,0 +1,150 @@
+diff --git a/src/xrt/auxiliary/os/ssd_settings.c b/src/xrt/auxiliary/os/ssd_settings.c
+index d20d99a..b39ac81 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.c
++++ b/src/xrt/auxiliary/os/ssd_settings.c
+@@ -22,6 +22,8 @@ static struct xrt_quat g_head_orientation = {0.f, 0.f, 0.f, 1.f};
+ static float g_user_height = 1.77f;
+ static float g_controller_height_offset = 0.f;
+ static int g_controller_profile = 0;
++static float g_controller_forward_offset = 0.25f;
++static float g_controller_side_offset = 0.20f;
+ 
+ float
+ ssd_get_ipd_meters(void)
+@@ -85,6 +87,18 @@ ssd_get_controller_profile(void)
+ 	return g_controller_profile;
+ }
+ 
++float
++ssd_get_controller_forward_offset(void)
++{
++	return g_controller_forward_offset;
++}
++
++float
++ssd_get_controller_side_offset(void)
++{
++	return g_controller_side_offset;
++}
++
+ #ifdef __ANDROID__
+ JNIEXPORT void JNICALL
+ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetRuntimeIpd( //
+@@ -160,4 +174,30 @@ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetControllerProfile
+ 		g_controller_profile = profile;
+ 	}
+ }
++
++JNIEXPORT void JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetControllerForward( //
++    JNIEnv *env,                                                                  //
++    jobject thiz,                                                                 //
++    jfloat meters)                                                                //
++{
++	(void)env;
++	(void)thiz;
++	if (meters >= 0.0f && meters <= 1.0f) {
++		g_controller_forward_offset = meters;
++	}
++}
++
++JNIEXPORT void JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetControllerSide( //
++    JNIEnv *env,                                                                //
++    jobject thiz,                                                               //
++    jfloat meters)                                                              //
++{
++	(void)env;
++	(void)thiz;
++	if (meters >= 0.0f && meters <= 0.6f) {
++		g_controller_side_offset = meters;
++	}
++}
+ #endif
+diff --git a/src/xrt/auxiliary/os/ssd_settings.h b/src/xrt/auxiliary/os/ssd_settings.h
+index 301da24..070a367 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.h
++++ b/src/xrt/auxiliary/os/ssd_settings.h
+@@ -74,6 +74,18 @@ ssd_get_controller_height_offset(void);
+ int
+ ssd_get_controller_profile(void);
+ 
++/*!
++ * 3DOF fallback hand position, live from the app settings. Forward and
++ * side are metres from the eyes (side is mirrored by hand), height adds
++ * to the 1.3 m nominal hand level for a 1.77 m user. A 6DOF source will
++ * replace these with a real pose.
++ */
++float
++ssd_get_controller_forward_offset(void);
++
++float
++ssd_get_controller_side_offset(void);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index af595d1..3e9ba43 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -275,28 +275,18 @@ daydream_get_fusion_pose(struct daydream_device *daydream,
+ 	}
+ 	out_relation->pose.orientation = orientation;
+ 
+-	// 3DOF arm model: lower torso, fixed distance in front, half a torso to
+-	// the side. Only head yaw rotates it, 1:1. 6DOF will add the missing
+-	// translations without changing these rules.
++	/*
++	 * The device claims full 6DOF; this is the 3DOF fallback position.
++	 * The generic builder would park NONE-tracking controllers half a
++	 * metre in front of the stage on top of this pose, so the tracking
++	 * origin is claimed in daydream_device_create and the nominal hand
++	 * position below is the whole placement. When a 6DOF source (SlimeVR
++	 * style) feeds real positions, that pose replaces this nominal.
++	 */
+ 	float side = ssd_get_hand() == 0 ? -1.0f : 1.0f;
+-	float height = ssd_get_user_height();
+-	struct xrt_quat head;
+-	ssd_get_head_orientation(&head);
+-	float yaw = atan2f(2.f * (head.w * head.y + head.x * head.z),
+-	                  1.f - 2.f * (head.y * head.y + head.z * head.z));
+-	struct xrt_quat head_yaw;
+-	float half_yaw = yaw / 2.f;
+-	head_yaw.x = 0.f;
+-	head_yaw.y = sinf(half_yaw);
+-	head_yaw.z = 0.f;
+-	head_yaw.w = cosf(half_yaw);
+-
+-	// A 177 cm person: navel about 60 cm below the eyes, two hand lengths
+-	// forward, half a torso to the side.
+-	struct xrt_vec3 local = {0.18f * side, -0.34f * height + ssd_get_controller_height_offset(), -0.35f};
+-	struct xrt_vec3 offset = local;
+-	math_quat_rotate_vec3(&head_yaw, &local, &offset);
+-	out_relation->pose.position = offset;
++	out_relation->pose.position.x = side * ssd_get_controller_side_offset();
++	out_relation->pose.position.y = (ssd_get_user_height() - 1.77f) + 1.3f + ssd_get_controller_height_offset();
++	out_relation->pose.position.z = -ssd_get_controller_forward_offset();
+ 
+ 	{
+ 		static uint64_t last_log_ns;
+@@ -653,6 +643,19 @@ daydream_device_create(struct os_ble_device *ble)
+ 	dd->base.device_type = ssd_get_hand() == 0 ? XRT_DEVICE_TYPE_LEFT_HAND_CONTROLLER
+ 	                                          : XRT_DEVICE_TYPE_RIGHT_HAND_CONTROLLER;
+ 
++	/*
++	 * Claim the tracking origin: the generic builder overwrites the
++	 * initial offset of XRT_TRACKING_TYPE_NONE devices with its own
++	 * nominal hand position (0.2, 1.3, -0.5), which would stack on the
++	 * 3DOF fallback pose the driver reports. With the origin kept at
++	 * identity the driver's pose is the full placement, and a future
++	 * 6DOF source can feed absolute positions through it unchanged.
++	 */
++	dd->base.tracking_origin->type = XRT_TRACKING_TYPE_OTHER;
++	U_ZERO(&dd->base.tracking_origin->initial_offset);
++	dd->base.tracking_origin->initial_offset.orientation.w = 1.0f;
++	snprintf(dd->base.tracking_origin->name, XRT_TRACKING_NAME_LEN, "%s", "Daydream nominal");
++
+ 	DAYDREAM_DEBUG(dd, "Created device!");
+ 
+ 	return dd;

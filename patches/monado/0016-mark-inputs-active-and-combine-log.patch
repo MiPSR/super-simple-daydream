@@ -1,0 +1,49 @@
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index aab6e51..af595d1 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -379,6 +379,12 @@ daydream_device_update_inputs(struct xrt_device *xdev)
+ 	// Lock the data.
+ 	os_mutex_lock(&daydream->lock);
+ 
++	// Monado contract: mark every input the driver produces as active,
++	// the action layer refuses to deliver values from inactive inputs.
++	for (uint32_t i = 0; i < DAYDREAM_INPUT_COUNT; i++) {
++		daydream->base.inputs[i].active = true;
++	}
++
+ 	// clang-format off
+ 	daydream_update_input_click(daydream, DAYDREAM_TOUCHPAD_CLICK, now, DAYDREAM_TOUCHPAD_BUTTON_MASK);
+ 	daydream_update_input_click(daydream, DAYDREAM_BAR_CLICK, now, DAYDREAM_BAR_BUTTON_MASK);
+diff --git a/src/xrt/state_trackers/oxr/oxr_input.c b/src/xrt/state_trackers/oxr/oxr_input.c
+index fe519b0..9ccf3f5 100644
+--- a/src/xrt/state_trackers/oxr/oxr_input.c
++++ b/src/xrt/state_trackers/oxr/oxr_input.c
+@@ -1161,6 +1161,27 @@ oxr_input_combine_input(struct oxr_session *sess,
+ 	*out_input = res;
+ 	*out_timestamp = res_timestamp;
+ 
++	// Debug: log vec1 combine results (trigger/squeeze values) on change.
++	if (res.type == XRT_INPUT_TYPE_VEC1_ZERO_TO_ONE || res.type == XRT_INPUT_TYPE_VEC1_MINUS_ONE_TO_ONE) {
++		static uint32_t dbg_last_key = 0;
++		static float dbg_last_value = -999.f;
++		static bool dbg_last_active = false;
++		float dbg_value = res.value.vec1.x;
++		if (act_attached->act_ref->act_key != dbg_last_key || dbg_value != dbg_last_value ||
++		    any_active != dbg_last_active) {
++			dbg_last_key = act_attached->act_ref->act_key;
++			dbg_last_value = dbg_value;
++			dbg_last_active = any_active;
++			U_LOG_W("SSD combine key=%u value=%f active=%d in_count=%zu in0_active=%d in0_ts=%lld",
++			        act_attached->act_ref->act_key,
++			        dbg_value,
++			        any_active,
++			        input_count,
++			        input_count > 0 ? (int)inputs[0].input->active : -1,
++			        input_count > 0 ? (long long)inputs[0].input->timestamp : -1);
++		}
++	}
++
+ 	return true;
+ }
+ 

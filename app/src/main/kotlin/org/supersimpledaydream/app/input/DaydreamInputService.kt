@@ -63,6 +63,10 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
             NativeDaydream.setUserHeight(stored.input.userHeightCm)
             NativeDaydream.setControllerHeight(stored.input.controllerHeightOffsetCm)
             NativeDaydream.setControllerProfile(stored.input.controllerProfile)
+            NativeDaydream.setControllerOffsets(
+                stored.input.controllerForwardOffsetCm,
+                stored.input.controllerSideOffsetCm,
+            )
         } else {
             notificationManager.notify(
                 NOTIFICATION_ID,

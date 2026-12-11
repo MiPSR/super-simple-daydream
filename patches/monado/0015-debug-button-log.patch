@@ -1,0 +1,33 @@
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index 37f2822..aab6e51 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -405,6 +405,28 @@ daydream_device_update_inputs(struct xrt_device *xdev)
+ 	bool app = (daydream->last.buttons & DAYDREAM_CIRCLE_BUTTON_MASK) != 0;
+ 	bool home = (daydream->last.buttons & DAYDREAM_BAR_BUTTON_MASK) != 0;
+ 
++	// Debug: surface real hardware button state next to the action logs.
++	{
++		static uint32_t logged_buttons = 0;
++		static bool logged_touched = false;
++		bool touched = daydream->last.touchpad.x != 0 || daydream->last.touchpad.y != 0;
++		if (daydream->last.buttons != logged_buttons || touched != logged_touched) {
++			logged_buttons = daydream->last.buttons;
++			logged_touched = touched;
++			DAYDREAM_WARN(daydream,
++			              "SSD buttons=%02x click=%d app=%d home=%d volup=%d voldn=%d "
++			              "touch=(%d,%d)",
++			              daydream->last.buttons,
++			              click,
++			              app,
++			              home,
++			              (daydream->last.buttons & DAYDREAM_VOLUP_BUTTON_MASK) != 0,
++			              (daydream->last.buttons & DAYDREAM_VOLDN_BUTTON_MASK) != 0,
++			              daydream->last.touchpad.x,
++			              daydream->last.touchpad.y);
++		}
++	}
++
+ 	set_bool_input(daydream, DAYDREAM_TOUCH_TRIGGER_TOUCH, now, touched);
+ 	set_vec1_input(daydream, DAYDREAM_TOUCH_TRIGGER_VALUE, now, click ? 1.0f : 0.0f);
+ 	set_vec1_input(daydream, DAYDREAM_TOUCH_SQUEEZE_VALUE, now, app ? 1.0f : 0.0f);

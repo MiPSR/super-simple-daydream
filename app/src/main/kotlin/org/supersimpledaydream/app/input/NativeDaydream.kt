@@ -19,6 +19,8 @@ object NativeDaydream {
     private external fun nativeSetUserHeight(meters: Float)
     private external fun nativeSetControllerHeight(meters: Float)
     private external fun nativeSetControllerProfile(profile: Int)
+    private external fun nativeSetControllerForward(meters: Float)
+    private external fun nativeSetControllerSide(meters: Float)
 
     fun push(packet: ByteArray) {
         if (!ensureLoaded()) return
@@ -57,6 +59,15 @@ object NativeDaydream {
     fun setControllerProfile(profile: ControllerProfile) {
         if (!ensureLoaded()) return
         runCatching { nativeSetControllerProfile(profile.ordinal) }
+    }
+
+    /** 3DOF fallback hand position, applied live. */
+    fun setControllerOffsets(forwardCm: Float, sideCm: Float) {
+        if (!ensureLoaded()) return
+        runCatching {
+            nativeSetControllerForward(forwardCm / 100f)
+            nativeSetControllerSide(sideCm / 100f)
+        }
     }
 
     private fun ensureLoaded(): Boolean {
