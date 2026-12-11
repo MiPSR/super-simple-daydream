@@ -20,6 +20,11 @@ data class TrackingPreferences(
     val recenterOnStart: Boolean = true,
 )
 
+data class InputPreferences(
+    /** Used by the 3DOF arm model. */
+    val userHeightCm: Float = 177f,
+)
+
 /**
  * Everything the app persists. Stored as a flat string map so the same codec
  * works with SharedPreferences, files or tests.
@@ -27,6 +32,7 @@ data class TrackingPreferences(
 data class AppSettings(
     val display: DisplayPreferences = DisplayPreferences(),
     val tracking: TrackingPreferences = TrackingPreferences(),
+    val input: InputPreferences = InputPreferences(),
     val mappings: Map<DeviceSlot, String> = DEFAULT_MAPPINGS,
     /** Bluetooth address to hand assignment. */
     val hands: Map<String, DeviceSlot> = emptyMap(),
@@ -41,6 +47,7 @@ data class AppSettings(
         put(KEY_DISTORTION_K2, display.distortionK2.toString())
         put(KEY_LOCK_STATE, tracking.lockState.name)
         put(KEY_RECENTER_ON_START, tracking.recenterOnStart.toString())
+        put(KEY_USER_HEIGHT, input.userHeightCm.toString())
         mappings.forEach { (slot, name) -> put("$KEY_MAPPING_PREFIX${slot.name}", name) }
         hands.forEach { (address, slot) -> put("$KEY_HAND_PREFIX$address", slot.name) }
     }
@@ -61,6 +68,7 @@ data class AppSettings(
         const val KEY_DISTORTION_K2 = "display.distortionK2"
         const val KEY_LOCK_STATE = "tracking.lockState"
         const val KEY_RECENTER_ON_START = "tracking.recenterOnStart"
+        const val KEY_USER_HEIGHT = "input.userHeightCm"
         const val KEY_MAPPING_PREFIX = "mapping."
         const val KEY_HAND_PREFIX = "hand."
 
@@ -93,6 +101,9 @@ data class AppSettings(
                     lockState = LockState.entries.firstOrNull { it.name == values[KEY_LOCK_STATE] }
                         ?: LockState.UNLOCKED,
                     recenterOnStart = values.bool(KEY_RECENTER_ON_START, true),
+                ),
+                input = InputPreferences(
+                    userHeightCm = values.float(KEY_USER_HEIGHT, 177f).coerceIn(100f, 220f),
                 ),
                 mappings = mappings,
                 hands = hands,

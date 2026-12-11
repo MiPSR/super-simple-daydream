@@ -110,6 +110,18 @@ class MainActivity : Activity() {
                 }
             },
         )
+        addSlider(
+            root = root,
+            title = "User height",
+            initial = settings.input.userHeightCm,
+            min = 120f,
+            max = 210f,
+            onChange = { value ->
+                settings = settings.copy(input = settings.input.copy(userHeightCm = value))
+                persist()
+            },
+            format = { value -> "${value.roundToInt()} cm" },
+        )
         root.addView(caption("Recenter and lock live in the VR dock."))
 
         root.addView(sectionTitle("Display"))
@@ -394,6 +406,7 @@ class MainActivity : Activity() {
             NativeRuntime.setRequestedRefreshRate(settings.display.requestedRefreshRateHz ?: 0f)
             NativeRuntime.setLockState(settings.tracking.lockState.ordinal)
             NativeDaydream.setIpd(settings.display.ipdMeters)
+            NativeDaydream.setUserHeight(settings.input.userHeightCm)
         }
     }
 

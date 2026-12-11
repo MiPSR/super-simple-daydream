@@ -1,0 +1,112 @@
+diff --git a/src/xrt/auxiliary/os/ssd_settings.c b/src/xrt/auxiliary/os/ssd_settings.c
+index 856868a..80f3a35 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.c
++++ b/src/xrt/auxiliary/os/ssd_settings.c
+@@ -19,6 +19,7 @@ static int g_hand = 1;
+ static float g_yaw_offset = 0.f;
+ static bool g_recenter_request = false;
+ static struct xrt_quat g_head_orientation = {0.f, 0.f, 0.f, 1.f};
++static float g_user_height = 1.77f;
+ 
+ float
+ ssd_get_ipd_meters(void)
+@@ -64,6 +65,12 @@ ssd_get_head_orientation(struct xrt_quat *out_orientation)
+ 	*out_orientation = g_head_orientation;
+ }
+ 
++float
++ssd_get_user_height(void)
++{
++	return g_user_height;
++}
++
+ #ifdef __ANDROID__
+ JNIEXPORT void JNICALL
+ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetRuntimeIpd( //
+@@ -100,4 +107,17 @@ Java_org_supersimpledaydream_app_input_NativeDaydream_nativeRecenter( //
+ 	(void)thiz;
+ 	g_recenter_request = true;
+ }
++
++JNIEXPORT void JNICALL
++Java_org_supersimpledaydream_app_input_NativeDaydream_nativeSetUserHeight( //
++    JNIEnv *env,                                                           //
++    jobject thiz,                                                          //
++    jfloat meters)                                                         //
++{
++	(void)env;
++	(void)thiz;
++	if (meters >= 1.0f && meters <= 2.2f) {
++		g_user_height = meters;
++	}
++}
+ #endif
+diff --git a/src/xrt/auxiliary/os/ssd_settings.h b/src/xrt/auxiliary/os/ssd_settings.h
+index d467b5f..4ab0a68 100644
+--- a/src/xrt/auxiliary/os/ssd_settings.h
++++ b/src/xrt/auxiliary/os/ssd_settings.h
+@@ -52,6 +52,12 @@ ssd_set_head_orientation(const struct xrt_quat *orientation);
+ void
+ ssd_get_head_orientation(struct xrt_quat *out_orientation);
+ 
++/*!
++ * User height in meters, used by the 3DOF arm model.
++ */
++float
++ssd_get_user_height(void);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/xrt/drivers/daydream/daydream_device.c b/src/xrt/drivers/daydream/daydream_device.c
+index 4378b64..eeba82e 100644
+--- a/src/xrt/drivers/daydream/daydream_device.c
++++ b/src/xrt/drivers/daydream/daydream_device.c
+@@ -275,6 +275,29 @@ daydream_get_fusion_pose(struct daydream_device *daydream,
+ 	}
+ 	out_relation->pose.orientation = orientation;
+ 
++	// 3DOF arm model: lower torso, fixed distance in front, half a torso to
++	// the side. Only head yaw rotates it, 1:1. 6DOF will add the missing
++	// translations without changing these rules.
++	float side = ssd_get_hand() == 0 ? -1.0f : 1.0f;
++	float height = ssd_get_user_height();
++	struct xrt_quat head;
++	ssd_get_head_orientation(&head);
++	float yaw = atan2f(2.f * (head.w * head.y + head.x * head.z),
++	                  1.f - 2.f * (head.y * head.y + head.z * head.z));
++	struct xrt_quat head_yaw;
++	float half_yaw = yaw / 2.f;
++	head_yaw.x = 0.f;
++	head_yaw.y = sinf(half_yaw);
++	head_yaw.z = 0.f;
++	head_yaw.w = cosf(half_yaw);
++
++	// A 177 cm person: navel about 60 cm below the eyes, two hand lengths
++	// forward, half a torso to the side.
++	struct xrt_vec3 local = {0.18f * side, -0.34f * height, -0.35f};
++	struct xrt_vec3 offset = local;
++	math_quat_rotate_vec3(&head_yaw, &local, &offset);
++	out_relation->pose.position = offset;
++
+ 	{
+ 		static uint64_t last_log_ns;
+ 		uint64_t now_ns = os_monotonic_get_ns();
+@@ -292,17 +315,6 @@ daydream_get_fusion_pose(struct daydream_device *daydream,
+ 		}
+ 	}
+ 
+-	// The controller is 3DOF, but OpenXR apps expect a usable aim ray. Keep it
+-	// head-relative: below eye level, in front, and to the selected side, so it
+-	// stays in front of a head-locked GUI whatever direction the user faces.
+-	float side = ssd_get_hand() == 0 ? -1.0f : 1.0f;
+-	struct xrt_quat head;
+-	ssd_get_head_orientation(&head);
+-	struct xrt_vec3 local = {0.18f * side, -0.12f, -0.30f};
+-	struct xrt_vec3 offset = local;
+-	math_quat_rotate_vec3(&head, &local, &offset);
+-	out_relation->pose.position = offset;
+-
+ 	out_relation->relation_flags =
+ 	    XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT |
+ 	    XRT_SPACE_RELATION_POSITION_VALID_BIT | XRT_SPACE_RELATION_POSITION_TRACKED_BIT;

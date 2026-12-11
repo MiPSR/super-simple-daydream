@@ -15,6 +15,7 @@ object NativeDaydream {
     private external fun nativeSetRuntimeIpd(ipdMeters: Float)
     private external fun nativeSetRuntimeHand(hand: Int)
     private external fun nativeRecenter()
+    private external fun nativeSetUserHeight(meters: Float)
 
     fun push(packet: ByteArray) {
         if (!ensureLoaded()) return
@@ -34,6 +35,11 @@ object NativeDaydream {
     fun recenter() {
         if (!ensureLoaded()) return
         runCatching { nativeRecenter() }
+    }
+
+    fun setUserHeight(heightCm: Float) {
+        if (!ensureLoaded()) return
+        runCatching { nativeSetUserHeight(heightCm / 100f) }
     }
 
     private fun ensureLoaded(): Boolean {

@@ -58,7 +58,9 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
 
         if (hasBluetoothPermissions()) {
             manager = DaydreamControllerManager(this, this).also { it.start() }
-            NativeDaydream.setIpd(SettingsRepository(this).load().display.ipdMeters)
+            val stored = SettingsRepository(this).load()
+            NativeDaydream.setIpd(stored.display.ipdMeters)
+            NativeDaydream.setUserHeight(stored.input.userHeightCm)
         } else {
             notificationManager.notify(
                 NOTIFICATION_ID,
