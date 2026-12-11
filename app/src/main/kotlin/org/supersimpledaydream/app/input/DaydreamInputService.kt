@@ -64,7 +64,7 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         notificationManager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Daydream input", NotificationManager.IMPORTANCE_LOW),
         )
-        startForeground(NOTIFICATION_ID, buildNotification("Starting..."))
+        startForeground(NOTIFICATION_ID, buildNotification("Starting..."), startForegroundTypes())
 
         if (hasBluetoothPermissions()) {
             manager = DaydreamControllerManager(this, this).also { it.start() }
@@ -139,6 +139,18 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
             ScreenshotBridge.enable(this, consent)
         }.onFailure { Log.w(TAG, "Cannot enable screenshots", it) }
     }
+
+    /**
+     * The service lists mediaProjection in its manifest for the
+     * screenshot pipeline, but that type may only be active once the
+     * consent is in hand; start with the connected device type alone.
+     */
+    private fun startForegroundTypes(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        } else {
+            0
+        }
 
     @Suppress("DEPRECATION")
     private fun Intent.consentExtra(): Intent? =
