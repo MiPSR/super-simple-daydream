@@ -13,8 +13,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import org.supersimpledaydream.app.input.DaydreamControllerManager.ControllerState
 import org.supersimpledaydream.app.overlay.OverlayController
+import org.supersimpledaydream.app.screenshot.ScreenshotBridge
 import org.supersimpledaydream.app.settings.SettingsRepository
 import org.supersimpledaydream.app.shell.VrShellActivity
 import org.supersimpledaydream.core.daydream.DaydreamPacket
@@ -29,10 +31,12 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     private lateinit var notificationManager: NotificationManager
     private var lastNotificationText: String? = null
     private var lastHome = false
-    private var homeClicks = 0
-    private var firstHomeClickAt = 0L
-    private var homeDownAt = 0L
+    private var lastHomeStable = 0
+    private var homeDown = false
     private var homeHoldConsumed = false
+    private var lastVolumeUp = false
+    private var lastVolumeUpStable = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var lastAssignedHand: DaydreamControllerManager.Hand? = null
     private var overlay: OverlayController? = null
     private var dockVisible = false
@@ -40,22 +44,16 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     private val holdHandler = Handler(Looper.getMainLooper())
     private val holdRunnable = object : Runnable {
         override fun run() {
-            val elapsed = SystemClock.elapsedRealtime() - homeDownAt
-            if (elapsed >= HOLD_TO_DOCK_MILLIS) {
+            // The hold fired while the button is still down: recenter.
+            // The click path is consumed so releasing does not toggle
+            // the dock afterwards.
+            if (homeDown && !homeHoldConsumed) {
                 homeHoldConsumed = true
-                homeClicks = 0
-                if (!VrShellActivity.isForeground) {
-                    // Long press while an app runs: the dock overlay
-                    // toggles (and recenters when nothing is streamed).
-                    if (overlay != null) {
-                        dockVisible = !dockVisible
-                        overlay!!.setVisible(dockVisible)
-                    } else {
-                        NativeDaydream.recenter()
-                    }
+                if (dockVisible) {
+                    dockVisible = false
+                    overlay?.setVisible(false)
                 }
-            } else {
-                holdHandler.postDelayed(this, HOLD_TICK_MILLIS)
+                NativeDaydream.recenter()
             }
         }
     }
@@ -94,6 +92,10 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
             ACTION_RECONNECT -> intent.getStringExtra(EXTRA_ADDRESS)?.let { manager?.reconnect(it) }
             ACTION_OVERLAY_START -> startOverlay()
             ACTION_OVERLAY_STOP -> stopOverlay()
+            ACTION_ENABLE_SCREENSHOTS -> {
+                val consent = intent.consentExtra()
+                if (consent != null) enableScreenshots(consent)
+            }
             ACTION_ASSIGN_HAND -> {
                 val address = intent.getStringExtra(EXTRA_ADDRESS)
                 val handName = intent.getStringExtra(EXTRA_HAND)
@@ -122,8 +124,33 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         dockVisible = false
     }
 
+    private fun enableScreenshots(consent: Intent) {
+        runCatching {
+            // Android 14+ requires the mediaProjection foreground type to
+            // be active before the projection can be created.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildNotification(lastNotificationText ?: "Starting..."),
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+                )
+            }
+            ScreenshotBridge.enable(this, consent)
+        }.onFailure { Log.w(TAG, "Cannot enable screenshots", it) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun Intent.consentExtra(): Intent? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(EXTRA_CONSENT, Intent::class.java)
+        } else {
+            getParcelableExtra(EXTRA_CONSENT)
+        }
+
     override fun onDestroy() {
         stopOverlay()
+        ScreenshotBridge.shutdown()
         manager?.stop()
         manager = null
         super.onDestroy()
@@ -166,43 +193,62 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
     }
 
     private fun handleShellShortcut(packet: DaydreamPacket) {
-        val home = packet.buttons.home
         if (VrShellActivity.isForeground) {
             // The shell handles home itself (click exits, hold recenters).
             holdHandler.removeCallbacks(holdRunnable)
-            homeClicks = 0
-            lastHome = home
+            homeDown = false
+            lastHome = packet.buttons.home
+            lastHomeStable = DEBOUNCE_PACKETS
             return
         }
 
-        if (home && !lastHome) {
-            homeDownAt = SystemClock.elapsedRealtime()
-            homeHoldConsumed = false
-            holdHandler.post(holdRunnable)
-
-            val now = homeDownAt
-            if (now - firstHomeClickAt > DOUBLE_CLICK_MILLIS) {
-                homeClicks = 1
-                firstHomeClickAt = now
-            } else {
-                homeClicks++
-            }
-            if (homeClicks >= 2) {
-                homeClicks = 0
-                openShell()
-            }
-        } else if (!home && lastHome) {
-            holdHandler.removeCallbacks(holdRunnable)
-            if (homeHoldConsumed) homeClicks = 0
+        // Debounce: BLE dropouts make single presses flap, so an edge is
+        // only trusted after a few consecutive packets agree.
+        val home = packet.buttons.home
+        if (home == lastHome) {
+            lastHomeStable++
+        } else {
+            lastHome = home
+            lastHomeStable = 1
         }
-        lastHome = home
+        if (lastHomeStable < DEBOUNCE_PACKETS) return
+
+        if (home && !homeDown) {
+            homeDown = true
+            homeHoldConsumed = false
+            holdHandler.postDelayed(holdRunnable, HOLD_TO_RECENTER_MILLIS)
+        } else if (!home && homeDown) {
+            homeDown = false
+            holdHandler.removeCallbacks(holdRunnable)
+            if (!homeHoldConsumed) {
+                // A short click toggles the dock overlay over the app.
+                if (overlay != null) {
+                    dockVisible = !dockVisible
+                    overlay!!.setVisible(dockVisible)
+                }
+            }
+        }
+
+        // Home + volume up = screenshot. The volume up edge is debounced
+        // the same way; while home is held it consumes the hold.
+        val volumeUp = packet.buttons.volumeUp
+        if (volumeUp == lastVolumeUp) {
+            lastVolumeUpStable++
+        } else {
+            lastVolumeUp = volumeUp
+            lastVolumeUpStable = 1
+        }
+        if (lastVolumeUpStable >= DEBOUNCE_PACKETS && volumeUp && homeDown) {
+            homeHoldConsumed = true
+            holdHandler.removeCallbacks(holdRunnable)
+            ScreenshotBridge.captureAsync(this) { path ->
+                mainHandler.post { toast(if (path != null) "Screenshot: $path" else "Screenshot failed") }
+            }
+        }
     }
 
-    private fun openShell() {
-        val intent = Intent(this, VrShellActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { startActivity(intent) }
-            .onFailure { Log.w(TAG, "Cannot open the VR shell", it) }
+    private fun toast(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
     private fun hasBluetoothPermissions(): Boolean {
@@ -229,14 +275,19 @@ class DaydreamInputService : Service(), DaydreamControllerManager.Listener {
         const val ACTION_ASSIGN_HAND = "org.supersimpledaydream.app.action.ASSIGN_HAND"
         const val ACTION_OVERLAY_START = "org.supersimpledaydream.app.action.OVERLAY_START"
         const val ACTION_OVERLAY_STOP = "org.supersimpledaydream.app.action.OVERLAY_STOP"
+        const val ACTION_ENABLE_SCREENSHOTS = "org.supersimpledaydream.app.action.ENABLE_SCREENSHOTS"
+        const val EXTRA_CONSENT = "consent"
         const val EXTRA_ADDRESS = "org.supersimpledaydream.app.extra.ADDRESS"
         const val EXTRA_HAND = "org.supersimpledaydream.app.extra.HAND"
 
         private const val TAG = "DaydreamInput"
         private const val CHANNEL_ID = "daydream_input"
         private const val NOTIFICATION_ID = 1
-        private const val DOUBLE_CLICK_MILLIS = 500L
-        private const val HOLD_TO_DOCK_MILLIS = 1200L
-        private const val HOLD_TICK_MILLIS = 50L
+
+        /** Long press duration before the recenter fires. */
+        private const val HOLD_TO_RECENTER_MILLIS = 1200L
+
+        /** Consecutive packets that must agree before a button edge counts. */
+        private const val DEBOUNCE_PACKETS = 3
     }
 }

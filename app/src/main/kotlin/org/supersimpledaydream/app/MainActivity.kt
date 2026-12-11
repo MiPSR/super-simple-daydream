@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.nfc.tech.Ndef
@@ -148,6 +149,7 @@ class MainActivity : Activity() {
 
         root.addView(TextView(this).apply { text = "Super Simple Daydream"; textSize = 22f })
         root.addView(button("Enter VR shell") { startActivity(Intent(this, VrShellActivity::class.java)) })
+        root.addView(button("Enable screenshots") { requestScreenshotConsent() })
 
         root.addView(sectionTitle("Controllers"))
         controllerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -543,6 +545,33 @@ class MainActivity : Activity() {
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
+    /**
+     * MediaProjection consent for the home + volume up screenshot combo.
+     * The result is handed to the input service, which keeps the
+     * projection alive; grant it once here with your finger.
+     */
+    private fun requestScreenshotConsent() {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        runCatching { startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_SCREENSHOT) }
+            .onFailure { toast("Cannot request screen capture: ${it.message}") }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SCREENSHOT) return
+        if (resultCode != RESULT_OK || data == null) {
+            toast("Screenshots stay disabled")
+            return
+        }
+        val intent = Intent(this, DaydreamInputService::class.java)
+            .setAction(DaydreamInputService.ACTION_ENABLE_SCREENSHOTS)
+            .putExtra(DaydreamInputService.EXTRA_CONSENT, data)
+        runCatching { startForegroundService(intent) }
+            .onFailure { toast("Cannot enable screenshots: ${it.message}") }
+            .onSuccess { toast("Screenshots enabled: home + volume up") }
+    }
+
     private fun dp(value: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP,
         value.toFloat(),
@@ -551,5 +580,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_INPUT_PERMISSIONS = 1
+        private const val REQUEST_SCREENSHOT = 2
     }
 }

@@ -422,7 +422,6 @@ load_functions(XrInstance instance)
 	LOAD(xrInitializeLoaderKHR);
 	LOAD(xrEnumerateInstanceExtensionProperties);
 	LOAD(xrCreateInstance);
-	LOAD(xrDestroyInstance);
 	LOAD(xrGetSystem);
 #undef LOAD
 	return true;
@@ -443,6 +442,7 @@ load_session_functions(void)
 
 	LOAD(xrCreateSession);
 	LOAD(xrDestroySession);
+	LOAD(xrDestroyInstance);
 	LOAD(xrCreateReferenceSpace);
 	LOAD(xrDestroySpace);
 	LOAD(xrStringToPath);
